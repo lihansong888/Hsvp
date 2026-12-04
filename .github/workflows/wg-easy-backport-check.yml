@@ -40,6 +40,23 @@ jobs:
           node -e "const fs=require('fs'); const p='upstream-wg-easy/src/server/database/migrations/meta/_journal.json'; const j=JSON.parse(fs.readFileSync(p,'utf8')); if(!j.entries.some(e=>e.tag==='0010_device_held_keys')) j.entries.push({idx:10,version:'6',when:1796500000000,tag:'0010_device_held_keys',breakpoints:true}); fs.writeFileSync(p, JSON.stringify(j,null,2)+'\\n');"
       - name: Verify patched source contracts
         run: bash patches/wg-easy-v15.5.0/check-source-contract.sh upstream-wg-easy
+      - name: Smoke-test migration against existing client rows
+        run: |
+          python3 - <<'PY'
+          import sqlite3
+          from pathlib import Path
+
+          db = sqlite3.connect(":memory:")
+          db.execute("CREATE TABLE clients_table (id INTEGER PRIMARY KEY, name TEXT NOT NULL, private_key TEXT NOT NULL)")
+          db.execute("INSERT INTO clients_table (id, name, private_key) VALUES (1, 'existing-client', 'existing-private-key')")
+          db.executescript(Path("patches/wg-easy-v15.5.0/../../patches/wg-easy-v15.5.0/0001-device-held-key-provisioning.patch").read_text()[:0] or Path("upstream-wg-easy/src/server/database/migrations/0010_device_held_keys.sql").read_text())
+          existing = db.execute("SELECT name, private_key, key_mode FROM clients_table WHERE id = 1").fetchone()
+          assert existing == ("existing-client", "existing-private-key", "server"), existing
+          db.execute("INSERT INTO clients_table (id, name, private_key, key_mode) VALUES (2, 'device-client', '', 'device')")
+          device = db.execute("SELECT key_mode, private_key FROM clients_table WHERE id = 2").fetchone()
+          assert device == ("device", ""), device
+          print("Migration preserves existing server-held clients and accepts device-held-key rows.")
+          PY
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
