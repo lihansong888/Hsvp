@@ -74,3 +74,27 @@ v15.5.0 数据库字段是 NOT NULL，但 SQLite 的 NOT NULL 允许空字符串
 - Hsvp 后台审批尚未真正创建 wg-easy Peer。
 - 尚未完成定制源码补丁、镜像、测试部署或真实连接验证。
 - Hsvp CI 成功只代表当前 PHP/Kotlin 编译检查成功，不代表 APK 可交付。
+
+
+## 2026-12-05 第三轮：与官方 master 的行为对照
+
+本轮直接读取了官方 master 的实现，确认设备模式不是简单地“把私钥留空”：
+
+- `src/server/features/vpn/clients.ts`：创建客户端时，如果提交了 `publicKey`，服务器保存 `privateKey: null`；若未提交则由服务器生成密钥对。创建时还按配置决定是否生成 PSK，并通过事务分配 IPv4/IPv6。
+- 同文件的 `setKeyMode()`：切换到 device 模式时，要求客户端提交当前公钥和新公钥，检查旧公钥是否过期、检查服务器/其他客户端公钥冲突，再把 `privateKey` 置为 NULL，并删除旧的一次性链接。
+- `src/server/features/vpn/configuration.ts`：服务端 Peer 对 NULL PSK 使用 WireGuard 全零 PSK 清除语义；客户端配置生成器在没有私钥时输出明确的模板占位内容，而不是伪造完整可导入配置。
+- `src/server/features/vpn/provisioning.ts`：下载时判断 `!client.privateKey`，返回模板文件；模板 QR 被拒绝；一次性链接下载走同一个 provisioning 逻辑。
+- `src/shared/contracts/client.ts`：公钥字段有 WireGuard 格式和非零公钥校验；key mode 是明确的 discriminated union，不是客户端任意提交字段。
+- master 数据库迁移 `0010_unknown_ozymandias.sql` 和 `0011_yielding_talisman.sql` 分别把 PSK、私钥改成可空，并将历史空字符串规范化为 NULL。
+
+### 对 v15.5.0 回移植的实现选择
+
+v15.5.0 与 master 服务层架构不同，因此按旧架构重写等价逻辑，不复制 master 的 `features/vpn` 模块。首版继续采用兼容性较好的显式设备密钥标志位（或经完整审查后采用空私钥标记）+ 服务端生成 PSK 的方案，要求：
+
+1. 设备注册只允许受保护的专用 API，绝不能复用面向普通用户的任意客户端创建接口。
+2. 事务内分配地址、校验公钥唯一性并创建记录；提交后调用 `WireGuard.saveConfig()`。同步失败必须有确定的回滚/恢复路径。
+3. 用统一的 `WireGuard.getClientConfiguration()` 防护拒绝完整配置和二维码；一次性链接创建与兑换都要拒绝设备模式。
+4. 为 Hsvp 增加专用设备配置 API，严格按已授权设备 token 绑定记录；只返回客户端运行 WireGuard 所需参数，不返回任何私钥。
+5. 停用、删除和重启恢复复用 wg-easy 原有 DB→配置文件→syncconf 生命周期。
+
+本轮仍未提交源码补丁；这份对照用于避免把 master 的模板下载行为误实现成可直接导入的配置，也避免错误地只修改数据库字段。
