@@ -377,7 +377,7 @@ diff --git a/src/server/database/repositories/client/types.ts b/src/server/datab
 +
 +export type UpdateClientType = Omit<
 +  CreateClientType,
-+  'privateKey' | 'publicKey' | 'preSharedKey' | 'userId' | 'interfaceId'
++  'privateKey' | 'publicKey' | 'preSharedKey' | 'userId' | 'interfaceId' | 'keyMode'
 +>;
 +
 +const name = z
@@ -1000,6 +1000,9 @@ diff --git a/src/server/database/repositories/client/service.ts b/src/server/dat
 +
 +      if (!clientInterface) {
 +        throw new Error('WireGuard interface not found');
++      }
++      if (clientInterface.publicKey === publicKey) {
++        throw new Error('WireGuard public key must not match the server public key');
 +      }
 +
 +      const clientConfig = await tx.query.userConfig
