@@ -43,6 +43,24 @@ v15.5.0 数据库字段是 NOT NULL，但 SQLite 的 NOT NULL 允许空字符串
 
 **注意：这是一个待验证的 v15.5.0 兼容实现方案，不是已完成补丁。** 必须检查所有读取 privateKey 的路径，防止空字符串被误当成有效密钥；还要验证 SQLite 数据库、前端按钮、一次性链接和重启恢复。后续若希望数据语义更规范，可再迁移到上游的 nullable privateKey 模式。
 
+
+## 2026-12-05 第二轮源码审查：空私钥方案的额外阻断点
+
+进一步逐行检查 v15.5.0 的实际配置生成器后，不能把“数据库允许空字符串”误认为已经可以安全接入：
+
+- `wg.generateServerPeer()` 会无条件输出 `PresharedKey = ${client.preSharedKey}`。因此不能把 PSK 也留空；创建设备 Peer 时必须由 wg-easy 服务端生成有效 PSK，或采用经过验证的 NULL/可选 PSK 迁移。
+- `wg.generateClientConfig()` 会无条件输出 `PrivateKey = ${client.privateKey}`，且 `WireGuard.getClientConfiguration()` 直接调用它。空私钥会导致生成无效的客户端配置文本；更重要的是，必须在配置生成的公共入口加拒绝逻辑，而不是只隐藏 UI 按钮。
+- 配置下载和二维码 API 都调用 `WireGuard.getClientConfiguration()`；一次性链接入口另需检查并拒绝 device-held 客户端，不能依赖前端隐藏。
+- `WireGuard.saveConfig()` 会从数据库重建服务端配置、写入 `/etc/wireguard/<interface>.conf`、再执行 `wg syncconf`。创建 Peer 必须走该持久化路径，不能只执行一次临时 `wg set`。
+- `createFromExisting()` 接受调用方传入的 `privateKey`、`publicKey`、`preSharedKey`、IPv4/IPv6 地址，但自身不会分配 IP，也不会自动调用 `WireGuard.saveConfig()`。调用方必须在事务/服务层安全分配地址，写库后同步；同步失败时需要回滚数据库记录或安全删除记录并再次同步。
+
+### 结论更新
+
+首版可以继续评估“空字符串私钥 + 服务端生成有效 PSK”的兼容方案，但必须把它实现为 wg-easy v15.5.0 的**源码级定制补丁**。仅靠当前 Hsvp PHP 后台无法安全创建 Peer；v15.5.0 自带 HTTP 创建 API 不接收设备公钥。不得把 wg-easy 管理员凭据交给 PHP，也不得开放 Docker socket 给 PHP。
+
+需要先拥有并构建一个可控的 wg-easy 定制镜像（基于 v15.5.0 固定 tag/commit），在独立测试环境完成迁移、设备公钥登记、Peer 持久化、模板配置、配置/二维码/一次性链接拦截、停用撤销和容器重启测试，再考虑替换用户现有服务。**当前没有执行任何服务器部署或替换。**
+
+
 ## Hsvp 安全边界
 
 - wg-easy 管理员凭据只保存在 Hsvp 服务端，不得进入 Android APK。
