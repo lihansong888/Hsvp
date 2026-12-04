@@ -68,6 +68,11 @@ function admin(): void {
 function one_line(string $v, int $max=512): bool {
     return $v !== '' && strlen($v) <= $max && !str_contains($v, "\n") && !str_contains($v, "\r");
 }
+function wireguard_key(string $v): bool {
+    if (!preg_match('/^[A-Za-z0-9+\\/]{43}=$/', $v)) return false;
+    $decoded = base64_decode($v, true);
+    return $decoded !== false && strlen($decoded) === 32 && trim($decoded, "\\0") !== '';
+}
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
@@ -84,10 +89,13 @@ if ($method === 'POST' && $route === '/device-enrollments') {
     $fingerprint = strtoupper(trim((string)($in['device_fingerprint'] ?? '')));
     $name = trim((string)($in['display_name'] ?? 'Android device'));
     $platform = (string)($in['platform'] ?? 'android');
-    if (!one_line($publicKey, 128) || !preg_match('/^[A-F0-9]{16}$/', $fingerprint)
+    if (!wireguard_key($publicKey) || !preg_match('/^[A-F0-9]{16}$/', $fingerprint)
         || !one_line($name, 80) || !in_array($platform, ['android'], true)) {
         reply(422, ['error'=>'invalid_enrollment_data']);
     }
+    $duplicate = $pdo->prepare('SELECT id FROM devices WHERE public_key = ? LIMIT 1');
+    $duplicate->execute([$publicKey]);
+    if ($duplicate->fetchColumn()) reply(409, ['error'=>'public_key_already_registered']);
     $id = uuid();
     $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
     $now = gmdate('c');
@@ -142,10 +150,10 @@ if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/approve$#
     $dns = $in['dns_servers'] ?? [];
     $keepalive = (int)($in['persistent_keepalive'] ?? 25);
     $preSharedKey = trim((string)($in['pre_shared_key'] ?? ''));
-    if (!one_line($address,128) || !one_line($serverKey,128) || !one_line($endpoint,255)
-        || !str_contains($endpoint, ':') || !is_array($allowed) || count($allowed)<1
+    if (!one_line($address,128) || !wireguard_key($serverKey) || !one_line($endpoint,255)
+        || !preg_match('/^[^\\s:]+:\\d{1,5}$/', $endpoint) || !is_array($allowed) || count($allowed)<1
         || !is_array($dns) || $keepalive<0 || $keepalive>65535
-        || ($preSharedKey !== '' && !preg_match('/^[A-Za-z0-9+\\/]{43}=$/', $preSharedKey))) {
+        || ($preSharedKey !== '' && !wireguard_key($preSharedKey))) {
         reply(422,['error'=>'invalid_provisioning_data']);
     }
     foreach (array_merge($allowed,$dns) as $v) if (!is_string($v) || !one_line($v,128)) reply(422,['error'=>'invalid_network_value']);
