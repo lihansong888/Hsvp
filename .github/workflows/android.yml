@@ -37,8 +37,18 @@ jobs:
           java-version: "17"
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-      - name: Build debug APK
-        run: gradle :app:assembleDebug -PhsvpApiBaseUrl="${{ inputs.api_base_url || secrets.HSVP_API_BASE_URL || '' }}"
+      - name: Require HTTPS management API URL
+        env:
+          HSVP_API_BASE_URL: ${{ inputs.api_base_url || secrets.HSVP_API_BASE_URL || '' }}
+        run: |
+          case "$HSVP_API_BASE_URL" in
+            https://*/api/v1) ;;
+            *) echo "Set workflow input api_base_url or repository secret HSVP_API_BASE_URL to an HTTPS URL ending in /api/v1"; exit 1 ;;
+          esac
+      - name: Build one-click debug APK
+        env:
+          HSVP_API_BASE_URL: ${{ inputs.api_base_url || secrets.HSVP_API_BASE_URL || '' }}
+        run: gradle :app:assembleDebug -PhsvpApiBaseUrl="$HSVP_API_BASE_URL"
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
