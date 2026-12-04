@@ -40,6 +40,7 @@ class MainActivity : Activity(), Tunnel {
     private var connected = false
     private var connectedAtMs: Long = 0L
     private var showingSettings = false
+    private var provisioningStatus = "后台服务尚未配置"
 
     private val handler = Handler(Looper.getMainLooper())
     private val durationUpdater = object : Runnable {
@@ -64,6 +65,7 @@ class MainActivity : Activity(), Tunnel {
         backend = GoBackend(this)
         loadSavedConfig()
         renderHome()
+        refreshProvisioning()
         handler.post(durationUpdater)
     }
 
@@ -170,7 +172,7 @@ class MainActivity : Activity(), Tunnel {
         ))
         addGap(statusCard, 12)
         statusCard.addView(text(
-            if (tunnelConfig == null) "设备尚未完成配置，请联系网络管理员"
+            if (tunnelConfig == null) provisioningStatus
             else "点击按钮即可连接或断开",
             12f, COLOR_MUTED
         ).apply { gravity = Gravity.CENTER })
@@ -226,13 +228,18 @@ class MainActivity : Activity(), Tunnel {
         page.addView(text("设备配置", 17f, COLOR_TEXT, true))
         addGap(page, 8)
         page.addView(text(
-            if (tunnelConfig == null) "当前尚未配置。现阶段请导入管理员为本设备单独签发的配置；后台自动授权功能将在后续版本接入。"
+            if (tunnelConfig == null) "后台状态：$provisioningStatus"
             else "当前设备配置已就绪：$configName",
             13f, COLOR_MUTED
         ))
         addGap(page, 12)
-        page.addView(makeButton("导入管理员签发的配置", false) { chooseConfig() },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        if (BuildConfig.HSVP_API_BASE_URL.isBlank()) {
+            page.addView(makeButton("导入管理员签发的配置（临时测试）", false) { chooseConfig() },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        } else {
+            page.addView(makeButton("重新检查授权状态", false) { refreshProvisioning() },
+                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
 
         addGap(page, 28)
         page.addView(text("关于 HS飞速", 17f, COLOR_TEXT, true))
@@ -242,6 +249,75 @@ class MainActivity : Activity(), Tunnel {
         page.addView(makeButton("返回首页", true) { renderHome() },
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         setPage(page)
+    }
+
+    /**
+     * Registers this installation automatically and fetches its approved
+     * private-network parameters. Runs only when the build has an HTTPS API URL.
+     */
+    private fun refreshProvisioning() {
+        val baseUrl = BuildConfig.HSVP_API_BASE_URL
+        if (baseUrl.isBlank()) {
+            provisioningStatus = "后台服务尚未配置"
+            if (!showingSettings) renderHome() else renderSettings()
+            return
+        }
+        provisioningStatus = "正在向管理后台登记设备…"
+        if (!showingSettings) renderHome() else renderSettings()
+        Thread {
+            try {
+                val identity = DeviceKeyStore(this).getOrCreate()
+                val tokenStore = ProvisioningTokenStore(this)
+                val api = ProvisioningApiClient(baseUrl)
+                var token = tokenStore.read()
+                var deviceId = tokenStore.readDeviceId()
+                if (token.isNullOrBlank() || deviceId.isNullOrBlank()) {
+                    val enrollment = api.enroll(identity.publicKey, identity.fingerprint, "Android device")
+                    token = enrollment.deviceToken
+                    deviceId = enrollment.deviceId
+                    tokenStore.save(token, deviceId)
+                }
+                val state = api.getStatus(deviceId, token).status
+                when (state) {
+                    "approved" -> {
+                        val provisioning = api.getProvisioning(token)
+                        val config = DeviceTunnelConfig(DeviceKeyStore(this)).build(provisioning)
+                        runOnUiThread {
+                            tunnelConfig = config
+                            configName = "后台自动签发的设备专属配置"
+                            provisioningStatus = "设备已授权，配置已自动获取"
+                            if (showingSettings) renderSettings() else renderHome()
+                        }
+                    }
+                    "pending" -> runOnUiThread {
+                        tunnelConfig = null
+                        provisioningStatus = "设备已登记，等待管理员批准"
+                        if (showingSettings) renderSettings() else renderHome()
+                    }
+                    "suspended", "revoked" -> {
+                        try { backend.setState(this, Tunnel.State.DOWN, null) } catch (_: Exception) {}
+                        tokenStore.clear()
+                        runOnUiThread {
+                            connected = false
+                            connectedAtMs = 0L
+                            tunnelConfig = null
+                            provisioningStatus = "设备授权已停用，请联系管理员"
+                            if (showingSettings) renderSettings() else renderHome()
+                        }
+                    }
+                    else -> runOnUiThread {
+                        tunnelConfig = null
+                        provisioningStatus = "后台返回未知设备状态：$state"
+                        if (showingSettings) renderSettings() else renderHome()
+                    }
+                }
+            } catch (e: Exception) {
+                runOnUiThread {
+                    provisioningStatus = "自动获取配置失败：${e.message ?: "请检查网络和后台服务"}"
+                    if (showingSettings) renderSettings() else renderHome()
+                }
+            }
+        }.start()
     }
 
     private fun chooseConfig() {
