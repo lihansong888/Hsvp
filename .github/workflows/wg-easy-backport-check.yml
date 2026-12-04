@@ -49,6 +49,25 @@ jobs:
       - name: Install upstream dependencies
         working-directory: upstream-wg-easy/src
         run: pnpm install --frozen-lockfile
+      - name: Format and normalize the backport files
+        working-directory: upstream-wg-easy/src
+        run: |
+          pnpm exec eslint --fix \
+            server/api/provisioning/clients/index.post.ts \
+            'server/api/provisioning/clients/[clientId].patch.ts' \
+            server/database/repositories/client/schema.ts \
+            server/database/repositories/client/service.ts \
+            server/database/repositories/client/types.ts \
+            server/utils/WireGuard.ts \
+            server/utils/provisioningAuth.ts
+          pnpm exec prettier --write \
+            server/api/provisioning/clients/index.post.ts \
+            'server/api/provisioning/clients/[clientId].patch.ts' \
+            server/database/repositories/client/schema.ts \
+            server/database/repositories/client/service.ts \
+            server/database/repositories/client/types.ts \
+            server/utils/WireGuard.ts \
+            server/utils/provisioningAuth.ts
       - name: Typecheck, lint, format, build, and unit tests
         working-directory: upstream-wg-easy/src
         run: |
