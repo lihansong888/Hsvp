@@ -499,7 +499,7 @@ diff --git a/src/server/database/repositories/client/types.ts b/src/server/datab
 diff --git a/src/server/database/repositories/client/service.ts b/src/server/database/repositories/client/service.ts
 --- a/src/server/database/repositories/client/service.ts
 +++ b/src/server/database/repositories/client/service.ts
-@@ -1,309 +1,400 @@
+@@ -1,309 +1,409 @@
 -import { eq, sql, or, like, and } from 'drizzle-orm';
 -import { containsCidr, parseCidr } from 'cidr-tools';
 -
@@ -1063,14 +1063,19 @@ diff --git a/src/server/database/repositories/client/service.ts b/src/server/dat
 +        if (existingClient.keyMode !== 'device') {
 +          throw new Error('WireGuard public key is already registered');
 +        }
-+        if (!existingClient.enabled) {
++        const wasEnabled = existingClient.enabled;
++        if (!wasEnabled) {
 +          await tx
 +            .update(client)
 +            .set({ enabled: true })
 +            .where(eq(client.id, existingClient.id))
 +            .execute();
 +        }
-+        return [{ clientId: existingClient.id }];
++        return {
++          clientId: existingClient.id,
++          created: false,
++          wasEnabled,
++        };
 +      }
 +
 +      const clientInterface = await tx.query.wgInterface
@@ -1105,7 +1110,7 @@ diff --git a/src/server/database/repositories/client/service.ts b/src/server/dat
 +        clients
 +      );
 +
-+      return tx
++      const [inserted] = await tx
 +        .insert(client)
 +        .values({
 +          name,
@@ -1135,6 +1140,10 @@ diff --git a/src/server/database/repositories/client/service.ts b/src/server/dat
 +        })
 +        .returning({ clientId: client.id })
 +        .execute();
++      if (!inserted) {
++        throw new Error('Device peer database insert returned no row');
++      }
++      return { clientId: inserted.clientId, created: true, wasEnabled: false };
 +    });
 +  }
 +
@@ -2196,8 +2205,8 @@ new file mode 100644
 +    event,
 +    validateZod(DeviceHeldClientCreateSchema, event)
 +  );
-+  const [created] = await Database.clients.createDeviceHeldKey(input);
-+  if (!created) {
++  const created = await Database.clients.createDeviceHeldKey(input);
++  if (!created?.clientId) {
 +    throw createError({
 +      statusCode: 500,
 +      statusMessage: 'Device peer creation failed',
@@ -2237,8 +2246,12 @@ new file mode 100644
 +      },
 +    };
 +  } catch (error) {
-+    await Database.oneTimeLinks.delete(clientId).catch(() => undefined);
-+    await Database.clients.delete(clientId);
++    if (created.created) {
++      await Database.oneTimeLinks.delete(clientId).catch(() => undefined);
++      await Database.clients.delete(clientId);
++    } else if (!created.wasEnabled) {
++      await Database.clients.toggle(clientId, false).catch(() => undefined);
++    }
 +    await WireGuard.saveConfig().catch((rollbackError) => {
 +      console.error(
 +        'Failed to restore WireGuard configuration after provisioning rollback:',
