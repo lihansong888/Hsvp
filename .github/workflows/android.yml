@@ -16,6 +16,15 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Set up PHP for backend validation
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.1"
+          extensions: pdo_sqlite
+      - name: Validate PHP backend syntax
+        run: |
+          php -l backend/public/index.php
+          php -l backend/public/admin.php
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
