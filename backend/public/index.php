@@ -155,6 +155,12 @@ if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/approve$#
     $device = $deviceQuery->fetch(PDO::FETCH_ASSOC);
     if (!$device) reply(409, ['error'=>'device_not_pending']);
 
+    // Atomically reserve this approval so concurrent admin requests cannot
+    // disable a peer that another request has just approved.
+    $reserve = $pdo->prepare('UPDATE devices SET status = "provisioning", updated_at = ? WHERE id = ? AND status = "provisioning"');
+    $reserve->execute([gmdate('c'), $device['id']]);
+    if ($reserve->rowCount() !== 1) reply(409, ['error'=>'device_approval_in_progress']);
+
     $provisioned = null;
     try {
         // wg-easy allocates addresses and PSK, persists the peer, and syncs
@@ -191,6 +197,8 @@ if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/approve$#
                 error_log('HSVP failed to disable an orphaned wg-easy peer after approval error: ' . $rollbackError->getMessage());
             }
         }
+        $reset = $pdo->prepare('UPDATE devices SET status = "pending", updated_at = ? WHERE id = ? AND status = "provisioning"');
+        $reset->execute([gmdate('c'), $device['id']]);
         error_log('HSVP device approval failed: ' . $e->getMessage());
         reply(502, ['error'=>'wireguard_provisioning_failed']);
     }
