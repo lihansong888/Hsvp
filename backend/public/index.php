@@ -140,7 +140,7 @@ if (str_starts_with($route, '/admin/')) admin();
 
 if ($method === 'GET' && $route === '/admin/devices') {
     $status = (string)($_GET['status'] ?? 'pending');
-    if (!in_array($status, ['pending','approved','suspended','revoked','all'], true)) reply(422,['error'=>'invalid_status']);
+    if (!in_array($status, ['pending','provisioning','approved','suspended','revoked','all'], true)) reply(422,['error'=>'invalid_status']);
     $sql = 'SELECT id,public_key,fingerprint,display_name,platform,status,created_at,updated_at FROM devices';
     $args = [];
     if ($status !== 'all') { $sql .= ' WHERE status = ?'; $args[] = $status; }
