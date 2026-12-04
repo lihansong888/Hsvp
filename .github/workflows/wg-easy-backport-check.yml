@@ -110,3 +110,18 @@ jobs:
             fi
             echo "All 63 passing tests are green; the same three trustedProxy tests fail on pristine upstream v15.5.0."
           fi
+      - name: Build patched wg-easy Docker image
+        run: |
+          docker build --pull=false \
+            --label org.opencontainers.image.source=https://github.com/lihansong888/Hsvp \
+            --label org.opencontainers.image.version=v15.5.0-hsvp-device-key \
+            -t hsvp/wg-easy:v15.5.0-device-key \
+            -f upstream-wg-easy/Dockerfile upstream-wg-easy
+          docker save hsvp/wg-easy:v15.5.0-device-key -o "$RUNNER_TEMP/hsvp-wg-easy-v15.5.0-device-key.tar"
+      - name: Upload patched Docker image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hsvp-wg-easy-v15.5.0-device-key-image
+          path: ${{ runner.temp }}/hsvp-wg-easy-v15.5.0-device-key.tar
+          if-no-files-found: error
+          retention-days: 14
