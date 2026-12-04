@@ -262,6 +262,7 @@ class MainActivity : Activity(), Tunnel {
             if (!showingSettings) renderHome() else renderSettings()
             return
         }
+        tunnelConfig = null
         provisioningStatus = "正在向管理后台登记设备…"
         if (!showingSettings) renderHome() else renderSettings()
         Thread {
