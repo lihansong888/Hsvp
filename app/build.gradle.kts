@@ -3,6 +3,8 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
+val hsvpApiBaseUrl = providers.gradleProperty("hsvpApiBaseUrl").orElse("").get()
+
 android {
     namespace = "com.hansong.hsvp"
     compileSdk = 35
@@ -13,6 +15,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        buildConfigField("String", "HSVP_API_BASE_URL", "\\"${hsvpApiBaseUrl}\\"")
     }
 
     buildFeatures {
