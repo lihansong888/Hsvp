@@ -1,20 +1,422 @@
 diff --git a/src/server/database/repositories/client/schema.ts b/src/server/database/repositories/client/schema.ts
 --- a/src/server/database/repositories/client/schema.ts
 +++ b/src/server/database/repositories/client/schema.ts
-@@
-     privateKey: text('private_key').notNull(),
+@@ -1,96 +1,97 @@
+-import { sql, relations } from 'drizzle-orm';
+-import { int, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
+-
+-import { wgInterface } from '../interface/schema';
+-import { oneTimeLink } from '../oneTimeLink/schema';
+-import { user } from '../user/schema';
+-
+-/** null means use value from userConfig */
+-
+-export const client = sqliteTable(
+-  'clients_table',
+-  {
+-    id: int().primaryKey({ autoIncrement: true }),
+-    userId: int('user_id')
+-      .notNull()
+-      .references(() => user.id, {
+-        onDelete: 'restrict',
+-        onUpdate: 'cascade',
+-      }),
+-    interfaceId: text('interface_id')
+-      .notNull()
+-      .references(() => wgInterface.name, {
+-        onDelete: 'cascade',
+-        onUpdate: 'cascade',
+-      }),
+-    name: text().notNull(),
+-    ipv4Address: text('ipv4_address').notNull().unique(),
+-    ipv6Address: text('ipv6_address').notNull().unique(),
+-    preUp: text('pre_up').default('').notNull(),
+-    postUp: text('post_up').default('').notNull(),
+-    preDown: text('pre_down').default('').notNull(),
+-    postDown: text('post_down').default('').notNull(),
+-    privateKey: text('private_key').notNull(),
+-    publicKey: text('public_key').notNull(),
+-    preSharedKey: text('pre_shared_key').notNull(),
+-    expiresAt: text('expires_at'),
+-    allowedIps: text('allowed_ips', { mode: 'json' }).$type<string[]>(),
+-    serverAllowedIps: text('server_allowed_ips', { mode: 'json' })
+-      .$type<string[]>()
+-      .notNull(),
+-    // Firewall-enforced allowed IPs (null = use allowedIps)
+-    firewallIps: text('firewall_ips', { mode: 'json' }).$type<
+-      string[] | null
+-    >(),
+-    persistentKeepalive: int('persistent_keepalive').notNull(),
+-    mtu: int().notNull(),
+-    jC: int('j_c'),
+-    jMin: int('j_min'),
+-    jMax: int('j_max'),
+-    i1: text(),
+-    i2: text(),
+-    i3: text(),
+-    i4: text(),
+-    i5: text(),
+-    // HeaderProtectionKey and RandomTrailers have to match the interface and
+-    // are therefore only configurable on the server
+-    contentPaddingAddition: text('content_padding_addition'),
+-    rekeyAfterTime: text('rekey_after_time'),
+-    rekeyTimeout: text('rekey_timeout'),
+-    rejectAfterTime: text('reject_after_time'),
+-    keepaliveTimeout: text('keepalive_timeout'),
+-    maxHandshakeAttempts: text('max_handshake_attempts'),
+-    disableCookies: int('disable_cookies', { mode: 'boolean' }),
+-    dns: text({ mode: 'json' }).$type<string[]>(),
+-    serverEndpoint: text('server_endpoint'),
+-    enabled: int({ mode: 'boolean' }).notNull(),
+-    createdAt: text('created_at')
+-      .notNull()
+-      .default(sql`(CURRENT_TIMESTAMP)`),
+-    updatedAt: text('updated_at')
+-      .notNull()
+-      .default(sql`(CURRENT_TIMESTAMP)`)
+-      .$onUpdate(() => sql`(CURRENT_TIMESTAMP)`),
+-  },
+-  (table) => [
+-    uniqueIndex('public_key_interface_unique').on(
+-      table.publicKey,
+-      table.interfaceId
+-    ),
+-  ]
+-);
+-
+-export const clientsRelations = relations(client, ({ one }) => ({
+-  oneTimeLink: one(oneTimeLink, {
+-    fields: [client.id],
+-    references: [oneTimeLink.id],
+-  }),
+-  user: one(user, {
+-    fields: [client.userId],
+-    references: [user.id],
+-  }),
+-  interface: one(wgInterface, {
+-    fields: [client.interfaceId],
+-    references: [wgInterface.name],
+-  }),
+-}));
++import { sql, relations } from 'drizzle-orm';
++import { int, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
++
++import { wgInterface } from '../interface/schema';
++import { oneTimeLink } from '../oneTimeLink/schema';
++import { user } from '../user/schema';
++
++/** null means use value from userConfig */
++
++export const client = sqliteTable(
++  'clients_table',
++  {
++    id: int().primaryKey({ autoIncrement: true }),
++    userId: int('user_id')
++      .notNull()
++      .references(() => user.id, {
++        onDelete: 'restrict',
++        onUpdate: 'cascade',
++      }),
++    interfaceId: text('interface_id')
++      .notNull()
++      .references(() => wgInterface.name, {
++        onDelete: 'cascade',
++        onUpdate: 'cascade',
++      }),
++    name: text().notNull(),
++    ipv4Address: text('ipv4_address').notNull().unique(),
++    ipv6Address: text('ipv6_address').notNull().unique(),
++    preUp: text('pre_up').default('').notNull(),
++    postUp: text('post_up').default('').notNull(),
++    preDown: text('pre_down').default('').notNull(),
++    postDown: text('post_down').default('').notNull(),
++    privateKey: text('private_key').notNull(),
 +    keyMode: text('key_mode').$type<'server' | 'device'>().default('server').notNull(),
-     publicKey: text('public_key').notNull(),
++    publicKey: text('public_key').notNull(),
++    preSharedKey: text('pre_shared_key').notNull(),
++    expiresAt: text('expires_at'),
++    allowedIps: text('allowed_ips', { mode: 'json' }).$type<string[]>(),
++    serverAllowedIps: text('server_allowed_ips', { mode: 'json' })
++      .$type<string[]>()
++      .notNull(),
++    // Firewall-enforced allowed IPs (null = use allowedIps)
++    firewallIps: text('firewall_ips', { mode: 'json' }).$type<
++      string[] | null
++    >(),
++    persistentKeepalive: int('persistent_keepalive').notNull(),
++    mtu: int().notNull(),
++    jC: int('j_c'),
++    jMin: int('j_min'),
++    jMax: int('j_max'),
++    i1: text(),
++    i2: text(),
++    i3: text(),
++    i4: text(),
++    i5: text(),
++    // HeaderProtectionKey and RandomTrailers have to match the interface and
++    // are therefore only configurable on the server
++    contentPaddingAddition: text('content_padding_addition'),
++    rekeyAfterTime: text('rekey_after_time'),
++    rekeyTimeout: text('rekey_timeout'),
++    rejectAfterTime: text('reject_after_time'),
++    keepaliveTimeout: text('keepalive_timeout'),
++    maxHandshakeAttempts: text('max_handshake_attempts'),
++    disableCookies: int('disable_cookies', { mode: 'boolean' }),
++    dns: text({ mode: 'json' }).$type<string[]>(),
++    serverEndpoint: text('server_endpoint'),
++    enabled: int({ mode: 'boolean' }).notNull(),
++    createdAt: text('created_at')
++      .notNull()
++      .default(sql`(CURRENT_TIMESTAMP)`),
++    updatedAt: text('updated_at')
++      .notNull()
++      .default(sql`(CURRENT_TIMESTAMP)`)
++      .$onUpdate(() => sql`(CURRENT_TIMESTAMP)`),
++  },
++  (table) => [
++    uniqueIndex('public_key_interface_unique').on(
++      table.publicKey,
++      table.interfaceId
++    ),
++  ]
++);
++
++export const clientsRelations = relations(client, ({ one }) => ({
++  oneTimeLink: one(oneTimeLink, {
++    fields: [client.id],
++    references: [oneTimeLink.id],
++  }),
++  user: one(user, {
++    fields: [client.userId],
++    references: [user.id],
++  }),
++  interface: one(wgInterface, {
++    fields: [client.interfaceId],
++    references: [wgInterface.name],
++  }),
++}));
 diff --git a/src/server/database/repositories/client/types.ts b/src/server/database/repositories/client/types.ts
 --- a/src/server/database/repositories/client/types.ts
 +++ b/src/server/database/repositories/client/types.ts
-@@
- export const ClientCreateSchema = z.object({
-   name: name,
-   expiresAt: expiresAt,
- });
- 
- export type ClientCreateType = z.infer<typeof ClientCreateSchema>;
+@@ -1,141 +1,156 @@
+-import type { InferSelectModel } from 'drizzle-orm';
+-import z from 'zod';
+-import { isIPv4, isIPv6 } from 'is-ip';
+-
+-import type { client } from './schema';
+-
+-import {
+-  AddressSchema,
+-  AllowedIpsSchema,
+-  AwgRangeSchema,
+-  DnsSchema,
+-  EnabledSchema,
+-  FirewallIpsSchema,
+-  HookSchema,
+-  ISchema,
+-  JcSchema,
+-  JmaxSchema,
+-  JminSchema,
+-  MtuSchema,
+-  PersistentKeepaliveSchema,
+-  controlStringRefine,
+-  safeStringRefine,
+-  schemaForType,
+-  t,
+-} from '#server/utils/types';
+-
+-export type ClientType = InferSelectModel<typeof client>;
+-
+-export type ClientNextIpType = Pick<ClientType, 'ipv4Address' | 'ipv6Address'>;
+-
+-export type CreateClientType = Omit<
+-  ClientType,
+-  'createdAt' | 'updatedAt' | 'id'
+->;
+-
+-export type UpdateClientType = Omit<
+-  CreateClientType,
+-  'privateKey' | 'publicKey' | 'preSharedKey' | 'userId' | 'interfaceId'
+->;
+-
+-const name = z
+-  .string({ message: t('zod.client.name') })
+-  .min(1, t('zod.client.name'))
+-  .pipe(safeStringRefine)
+-  .pipe(controlStringRefine);
+-
+-// TODO?: validate iso string
+-const expiresAt = z
+-  .string({ message: t('zod.client.expiresAt') })
+-  .min(1, t('zod.client.expiresAt'))
+-  .pipe(safeStringRefine)
+-  .nullable();
+-
+-const address4 = z
+-  .string({ message: t('zod.client.address4') })
+-  .min(1, { message: t('zod.client.address4') })
+-  .pipe(safeStringRefine)
+-  .pipe(controlStringRefine)
+-  .refine((v) => isIPv4(v));
+-
+-const address6 = z
+-  .string({ message: t('zod.client.address6') })
+-  .min(1, { message: t('zod.client.address6') })
+-  .pipe(safeStringRefine)
+-  .pipe(controlStringRefine)
+-  .refine((v) => isIPv6(v));
+-
+-const serverAllowedIps = z.array(AddressSchema, {
+-  message: t('zod.client.serverAllowedIps'),
+-});
+-
+-export const ClientCreateSchema = z.object({
+-  name: name,
+-  expiresAt: expiresAt,
+-});
+-
+-export type ClientCreateType = z.infer<typeof ClientCreateSchema>;
+-
+-const filter = z.string().pipe(safeStringRefine);
+-
+-const sort = z.enum(['asc', 'desc']);
+-
+-export const ClientQuerySchema = z.object({
+-  filter: filter.optional(),
+-  sort: sort.optional(),
+-});
+-
+-export type ClientQueryType = z.infer<typeof ClientQuerySchema>;
+-
+-export const ClientUpdateSchema = schemaForType<UpdateClientType>()(
+-  z.object({
+-    name: name,
+-    enabled: EnabledSchema,
+-    expiresAt: expiresAt,
+-    ipv4Address: address4,
+-    ipv6Address: address6,
+-    preUp: HookSchema,
+-    postUp: HookSchema,
+-    preDown: HookSchema,
+-    postDown: HookSchema,
+-    allowedIps: AllowedIpsSchema.nullable(),
+-    serverAllowedIps: serverAllowedIps,
+-    firewallIps: FirewallIpsSchema.nullable(),
+-    mtu: MtuSchema,
+-    jC: JcSchema,
+-    jMin: JminSchema,
+-    jMax: JmaxSchema,
+-    i1: ISchema,
+-    i2: ISchema,
+-    i3: ISchema,
+-    i4: ISchema,
+-    i5: ISchema,
+-    contentPaddingAddition: AwgRangeSchema,
+-    rekeyAfterTime: AwgRangeSchema,
+-    rekeyTimeout: AwgRangeSchema,
+-    rejectAfterTime: AwgRangeSchema,
+-    keepaliveTimeout: AwgRangeSchema,
+-    maxHandshakeAttempts: AwgRangeSchema,
+-    disableCookies: z.boolean().nullable(),
+-    persistentKeepalive: PersistentKeepaliveSchema,
+-    serverEndpoint: AddressSchema.nullable(),
+-    dns: DnsSchema.nullable(),
+-  })
+-);
+-
+-const clientId = z.coerce.number({ message: t('zod.client.id') });
+-
+-export const ClientGetSchema = z.object({
+-  clientId: clientId,
+-});
+-
+-export type ClientCreateFromExistingType = Pick<
+-  ClientType,
+-  | 'name'
+-  | 'ipv4Address'
+-  | 'ipv6Address'
+-  | 'privateKey'
+-  | 'preSharedKey'
+-  | 'publicKey'
+-  | 'enabled'
+->;
++import type { InferSelectModel } from 'drizzle-orm';
++import z from 'zod';
++import { isIPv4, isIPv6 } from 'is-ip';
++
++import type { client } from './schema';
++
++import {
++  AddressSchema,
++  AllowedIpsSchema,
++  AwgRangeSchema,
++  DnsSchema,
++  EnabledSchema,
++  FirewallIpsSchema,
++  HookSchema,
++  ISchema,
++  JcSchema,
++  JmaxSchema,
++  JminSchema,
++  MtuSchema,
++  PersistentKeepaliveSchema,
++  controlStringRefine,
++  safeStringRefine,
++  schemaForType,
++  t,
++} from '#server/utils/types';
++
++export type ClientType = InferSelectModel<typeof client>;
++
++export type ClientNextIpType = Pick<ClientType, 'ipv4Address' | 'ipv6Address'>;
++
++export type CreateClientType = Omit<
++  ClientType,
++  'createdAt' | 'updatedAt' | 'id'
++>;
++
++export type UpdateClientType = Omit<
++  CreateClientType,
++  'privateKey' | 'publicKey' | 'preSharedKey' | 'userId' | 'interfaceId'
++>;
++
++const name = z
++  .string({ message: t('zod.client.name') })
++  .min(1, t('zod.client.name'))
++  .pipe(safeStringRefine)
++  .pipe(controlStringRefine);
++
++// TODO?: validate iso string
++const expiresAt = z
++  .string({ message: t('zod.client.expiresAt') })
++  .min(1, t('zod.client.expiresAt'))
++  .pipe(safeStringRefine)
++  .nullable();
++
++const address4 = z
++  .string({ message: t('zod.client.address4') })
++  .min(1, { message: t('zod.client.address4') })
++  .pipe(safeStringRefine)
++  .pipe(controlStringRefine)
++  .refine((v) => isIPv4(v));
++
++const address6 = z
++  .string({ message: t('zod.client.address6') })
++  .min(1, { message: t('zod.client.address6') })
++  .pipe(safeStringRefine)
++  .pipe(controlStringRefine)
++  .refine((v) => isIPv6(v));
++
++const serverAllowedIps = z.array(AddressSchema, {
++  message: t('zod.client.serverAllowedIps'),
++});
++
++export const ClientCreateSchema = z.object({
++  name: name,
++  expiresAt: expiresAt,
++});
++
++export type ClientCreateType = z.infer<typeof ClientCreateSchema>;
 +
 +export const DeviceHeldClientCreateSchema = z.object({
 +  name: name,
@@ -30,20 +432,622 @@ diff --git a/src/server/database/repositories/client/types.ts b/src/server/datab
 +export type DeviceHeldClientCreateType = z.infer<
 +  typeof DeviceHeldClientCreateSchema
 +>;
- 
- const filter = z.string().pipe(safeStringRefine);
++
++const filter = z.string().pipe(safeStringRefine);
++
++const sort = z.enum(['asc', 'desc']);
++
++export const ClientQuerySchema = z.object({
++  filter: filter.optional(),
++  sort: sort.optional(),
++});
++
++export type ClientQueryType = z.infer<typeof ClientQuerySchema>;
++
++export const ClientUpdateSchema = schemaForType<UpdateClientType>()(
++  z.object({
++    name: name,
++    enabled: EnabledSchema,
++    expiresAt: expiresAt,
++    ipv4Address: address4,
++    ipv6Address: address6,
++    preUp: HookSchema,
++    postUp: HookSchema,
++    preDown: HookSchema,
++    postDown: HookSchema,
++    allowedIps: AllowedIpsSchema.nullable(),
++    serverAllowedIps: serverAllowedIps,
++    firewallIps: FirewallIpsSchema.nullable(),
++    mtu: MtuSchema,
++    jC: JcSchema,
++    jMin: JminSchema,
++    jMax: JmaxSchema,
++    i1: ISchema,
++    i2: ISchema,
++    i3: ISchema,
++    i4: ISchema,
++    i5: ISchema,
++    contentPaddingAddition: AwgRangeSchema,
++    rekeyAfterTime: AwgRangeSchema,
++    rekeyTimeout: AwgRangeSchema,
++    rejectAfterTime: AwgRangeSchema,
++    keepaliveTimeout: AwgRangeSchema,
++    maxHandshakeAttempts: AwgRangeSchema,
++    disableCookies: z.boolean().nullable(),
++    persistentKeepalive: PersistentKeepaliveSchema,
++    serverEndpoint: AddressSchema.nullable(),
++    dns: DnsSchema.nullable(),
++  })
++);
++
++const clientId = z.coerce.number({ message: t('zod.client.id') });
++
++export const ClientGetSchema = z.object({
++  clientId: clientId,
++});
++
++export type ClientCreateFromExistingType = Pick<
++  ClientType,
++  | 'name'
++  | 'ipv4Address'
++  | 'ipv6Address'
++  | 'privateKey'
++  | 'preSharedKey'
++  | 'publicKey'
++  | 'enabled'
++>;
 diff --git a/src/server/database/repositories/client/service.ts b/src/server/database/repositories/client/service.ts
 --- a/src/server/database/repositories/client/service.ts
 +++ b/src/server/database/repositories/client/service.ts
-@@
-   ClientCreateFromExistingType,
-   ClientCreateType,
-+  DeviceHeldClientCreateType,
-   ClientQueryType,
-   UpdateClientType,
- } from './types';
-@@
+@@ -1,309 +1,381 @@
+-import { eq, sql, or, like, and } from 'drizzle-orm';
+-import { containsCidr, parseCidr } from 'cidr-tools';
+-
+-import { client } from './schema';
+-import type {
+-  ClientCreateFromExistingType,
+-  ClientCreateType,
+-  ClientQueryType,
+-  UpdateClientType,
+-} from './types';
+-
+-import { WG_ENV } from '#server/utils/config';
+-import Database from '#server/utils/Database';
+-import { nextIP } from '#server/utils/ip';
+-import type { ID } from '#server/utils/types';
+-import { wg } from '#server/utils/wgHelper';
+-import type { DBType } from '#db/sqlite';
+-import { wgInterface, userConfig } from '#db/schema';
+-
+-function createPreparedStatement(db: DBType) {
+-  return {
+-    findAll: db.query.client
+-      .findMany({
+-        with: {
+-          oneTimeLink: true,
+-        },
+-      })
+-      .prepare(),
+-    findById: db.query.client
+-      .findFirst({ where: eq(client.id, sql.placeholder('id')) })
+-      .prepare(),
+-    findByIdPublic: db.query.client
+-      .findFirst({
+-        where: eq(client.id, sql.placeholder('id')),
+-        columns: {
+-          privateKey: false,
+-          preSharedKey: false,
+-        },
+-      })
+-      .prepare(),
+-    toggle: db
+-      .update(client)
+-      .set({ enabled: sql.placeholder('enabled') as never as boolean })
+-      .where(eq(client.id, sql.placeholder('id')))
+-      .prepare(),
+-    delete: db
+-      .delete(client)
+-      .where(eq(client.id, sql.placeholder('id')))
+-      .prepare(),
+-  };
+-}
+-
+-export class ClientService {
+-  #db: DBType;
+-  #statements: ReturnType<typeof createPreparedStatement>;
+-
+-  constructor(db: DBType) {
+-    this.#db = db;
+-    this.#statements = createPreparedStatement(db);
+-  }
+-
+-  /**
+-   * Never return values directly from this function. Use {@link getAllPublic} instead.
+-   */
+-  async getAll() {
+-    const result = await this.#statements.findAll.execute();
+-    return result.map((row) => ({
+-      ...row,
+-      createdAt: new Date(row.createdAt),
+-      updatedAt: new Date(row.updatedAt),
+-    }));
+-  }
+-
+-  /**
+-   * Returns all clients without sensitive data
+-   */
+-  async getAllPublic({ filter, sort }: ClientQueryType) {
+-    const filters = [];
+-
+-    if (filter?.trim()) {
+-      const filterPattern = `%${filter?.toLowerCase()}%`;
+-      filters.push(
+-        or(
+-          like(client.name, filterPattern),
+-          like(client.ipv4Address, filterPattern),
+-          like(client.ipv6Address, filterPattern)
+-        )
+-      );
+-    }
+-
+-    const result = await this.#db.query.client
+-      .findMany({
+-        with: {
+-          oneTimeLink: true,
+-        },
+-        where: and(...filters),
+-        columns: {
+-          privateKey: false,
+-          preSharedKey: false,
+-        },
+-        orderBy: (t, { asc, desc }) => {
+-          if (sort === 'desc') {
+-            return desc(t.name);
+-          } else {
+-            // default to asc
+-            return asc(t.name);
+-          }
+-        },
+-      })
+-      .execute();
+-
+-    return result.map((row) => ({
+-      ...row,
+-      createdAt: new Date(row.createdAt),
+-      updatedAt: new Date(row.updatedAt),
+-    }));
+-  }
+-
+-  /**
+-   * Returns all clients without sensitive data belonging to user
+-   */
+-  async getAllForUser(userId: ID, { filter, sort }: ClientQueryType) {
+-    const filters = [];
+-
+-    if (filter?.trim()) {
+-      const filterPattern = `%${filter?.toLowerCase()}%`;
+-      filters.push(
+-        or(
+-          like(client.name, filterPattern),
+-          like(client.ipv4Address, filterPattern),
+-          like(client.ipv6Address, filterPattern)
+-        )
+-      );
+-    }
+-
+-    const result = await this.#db.query.client
+-      .findMany({
+-        where: and(eq(client.userId, userId), ...filters),
+-        with: { oneTimeLink: true },
+-        columns: {
+-          privateKey: false,
+-          preSharedKey: false,
+-        },
+-        orderBy: (t, { asc, desc }) => {
+-          if (sort === 'desc') {
+-            return desc(t.name);
+-          } else {
+-            // default to asc
+-            return asc(t.name);
+-          }
+-        },
+-      })
+-      .execute();
+-
+-    return result.map((row) => ({
+-      ...row,
+-      createdAt: new Date(row.createdAt),
+-      updatedAt: new Date(row.updatedAt),
+-    }));
+-  }
+-
+-  /**
+-   * Includes WireGuard secrets. JSON API responses should use {@link getPublic}.
+-   */
+-  get(id: ID) {
+-    return this.#statements.findById.execute({ id });
+-  }
+-
+-  /**
+-   * Returns one client without sensitive data
+-   */
+-  getPublic(id: ID) {
+-    return this.#statements.findByIdPublic.execute({ id });
+-  }
+-
+-  async create({ name, expiresAt }: ClientCreateType) {
+-    const privateKey = await wg.generatePrivateKey();
+-    const publicKey = await wg.getPublicKey(privateKey);
+-    const preSharedKey = await wg.generatePreSharedKey();
+-
+-    return this.#db.transaction(async (tx) => {
+-      const clients = await tx.query.client.findMany().execute();
+-      const clientInterface = await tx.query.wgInterface
+-        .findFirst({
+-          where: eq(wgInterface.name, WG_ENV.WG_INTERFACE),
+-        })
+-        .execute();
+-
+-      if (!clientInterface) {
+-        throw new Error('WireGuard interface not found');
+-      }
+-
+-      const clientConfig = await tx.query.userConfig
+-        .findFirst({
+-          where: eq(userConfig.id, clientInterface.name),
+-        })
+-        .execute();
+-
+-      if (!clientConfig) {
+-        throw new Error('WireGuard interface configuration not found');
+-      }
+-
+-      const ipv4Cidr = parseCidr(clientInterface.ipv4Cidr);
+-      const ipv4Address = nextIP(4, ipv4Cidr, clients);
+-      const ipv6Cidr = parseCidr(clientInterface.ipv6Cidr);
+-      const ipv6Address = nextIP(6, ipv6Cidr, clients);
+-
+-      return await tx
+-        .insert(client)
+-        .values({
+-          name,
+-          // TODO: properly assign user id
+-          userId: 1,
+-          interfaceId: WG_ENV.WG_INTERFACE,
+-          expiresAt,
+-          privateKey,
+-          publicKey,
+-          preSharedKey,
+-          ipv4Address,
+-          ipv6Address,
+-          mtu: clientConfig.defaultMtu,
+-          jC: clientConfig.defaultJC,
+-          jMin: clientConfig.defaultJMin,
+-          jMax: clientConfig.defaultJMax,
+-          i1: clientConfig.defaultI1,
+-          i2: clientConfig.defaultI2,
+-          i3: clientConfig.defaultI3,
+-          i4: clientConfig.defaultI4,
+-          i5: clientConfig.defaultI5,
+-          persistentKeepalive: clientConfig.defaultPersistentKeepalive,
+-          serverAllowedIps: [],
+-          enabled: true,
+-        })
+-        .returning({ clientId: client.id })
+-        .execute();
+-    });
+-  }
+-
 -  toggle(id: ID, enabled: boolean) {
+-    return this.#statements.toggle.execute({ id, enabled });
+-  }
+-
+-  delete(id: ID) {
+-    return this.#statements.delete.execute({ id });
+-  }
+-
+-  update(id: ID, data: UpdateClientType) {
+-    return this.#db.transaction(async (tx) => {
+-      const clientInterface = await tx.query.wgInterface
+-        .findFirst({
+-          where: eq(wgInterface.name, WG_ENV.WG_INTERFACE),
+-        })
+-        .execute();
+-
+-      if (!clientInterface) {
+-        throw new Error('WireGuard interface not found');
+-      }
+-
+-      if (!containsCidr(clientInterface.ipv4Cidr, data.ipv4Address)) {
+-        throw new Error('IPv4 address is not within the CIDR range');
+-      }
+-
+-      if (!containsCidr(clientInterface.ipv6Cidr, data.ipv6Address)) {
+-        throw new Error('IPv6 address is not within the CIDR range');
+-      }
+-
+-      await tx.update(client).set(data).where(eq(client.id, id)).execute();
+-    });
+-  }
+-
+-  async createFromExisting({
+-    name,
+-    enabled,
+-    ipv4Address,
+-    ipv6Address,
+-    preSharedKey,
+-    privateKey,
+-    publicKey,
+-  }: ClientCreateFromExistingType) {
+-    const clientConfig = await Database.userConfigs.get();
+-
+-    return this.#db
+-      .insert(client)
+-      .values({
+-        name,
+-        userId: 1,
+-        interfaceId: WG_ENV.WG_INTERFACE,
+-        privateKey,
+-        publicKey,
+-        preSharedKey,
+-        ipv4Address,
+-        ipv6Address,
+-        mtu: clientConfig.defaultMtu,
+-        jC: clientConfig.defaultJC,
+-        jMin: clientConfig.defaultJMin,
+-        jMax: clientConfig.defaultJMax,
+-        i1: clientConfig.defaultI1,
+-        i2: clientConfig.defaultI2,
+-        i3: clientConfig.defaultI3,
+-        i4: clientConfig.defaultI4,
+-        allowedIps: clientConfig.defaultAllowedIps,
+-        dns: clientConfig.defaultDns,
+-        persistentKeepalive: clientConfig.defaultPersistentKeepalive,
+-        serverAllowedIps: [],
+-        enabled,
+-      })
+-      .execute();
+-  }
+-}
++import { eq, sql, or, like, and } from 'drizzle-orm';
++import { containsCidr, parseCidr } from 'cidr-tools';
++
++import { client } from './schema';
++import type {
++  ClientCreateFromExistingType,
++  ClientCreateType,
++  DeviceHeldClientCreateType,
++  ClientQueryType,
++  UpdateClientType,
++} from './types';
++
++import { WG_ENV } from '#server/utils/config';
++import Database from '#server/utils/Database';
++import { nextIP } from '#server/utils/ip';
++import type { ID } from '#server/utils/types';
++import { wg } from '#server/utils/wgHelper';
++import type { DBType } from '#db/sqlite';
++import { wgInterface, userConfig } from '#db/schema';
++
++function createPreparedStatement(db: DBType) {
++  return {
++    findAll: db.query.client
++      .findMany({
++        with: {
++          oneTimeLink: true,
++        },
++      })
++      .prepare(),
++    findById: db.query.client
++      .findFirst({ where: eq(client.id, sql.placeholder('id')) })
++      .prepare(),
++    findByIdPublic: db.query.client
++      .findFirst({
++        where: eq(client.id, sql.placeholder('id')),
++        columns: {
++          privateKey: false,
++          preSharedKey: false,
++        },
++      })
++      .prepare(),
++    toggle: db
++      .update(client)
++      .set({ enabled: sql.placeholder('enabled') as never as boolean })
++      .where(eq(client.id, sql.placeholder('id')))
++      .prepare(),
++    delete: db
++      .delete(client)
++      .where(eq(client.id, sql.placeholder('id')))
++      .prepare(),
++  };
++}
++
++export class ClientService {
++  #db: DBType;
++  #statements: ReturnType<typeof createPreparedStatement>;
++
++  constructor(db: DBType) {
++    this.#db = db;
++    this.#statements = createPreparedStatement(db);
++  }
++
++  /**
++   * Never return values directly from this function. Use {@link getAllPublic} instead.
++   */
++  async getAll() {
++    const result = await this.#statements.findAll.execute();
++    return result.map((row) => ({
++      ...row,
++      createdAt: new Date(row.createdAt),
++      updatedAt: new Date(row.updatedAt),
++    }));
++  }
++
++  /**
++   * Returns all clients without sensitive data
++   */
++  async getAllPublic({ filter, sort }: ClientQueryType) {
++    const filters = [];
++
++    if (filter?.trim()) {
++      const filterPattern = `%${filter?.toLowerCase()}%`;
++      filters.push(
++        or(
++          like(client.name, filterPattern),
++          like(client.ipv4Address, filterPattern),
++          like(client.ipv6Address, filterPattern)
++        )
++      );
++    }
++
++    const result = await this.#db.query.client
++      .findMany({
++        with: {
++          oneTimeLink: true,
++        },
++        where: and(...filters),
++        columns: {
++          privateKey: false,
++          preSharedKey: false,
++        },
++        orderBy: (t, { asc, desc }) => {
++          if (sort === 'desc') {
++            return desc(t.name);
++          } else {
++            // default to asc
++            return asc(t.name);
++          }
++        },
++      })
++      .execute();
++
++    return result.map((row) => ({
++      ...row,
++      createdAt: new Date(row.createdAt),
++      updatedAt: new Date(row.updatedAt),
++    }));
++  }
++
++  /**
++   * Returns all clients without sensitive data belonging to user
++   */
++  async getAllForUser(userId: ID, { filter, sort }: ClientQueryType) {
++    const filters = [];
++
++    if (filter?.trim()) {
++      const filterPattern = `%${filter?.toLowerCase()}%`;
++      filters.push(
++        or(
++          like(client.name, filterPattern),
++          like(client.ipv4Address, filterPattern),
++          like(client.ipv6Address, filterPattern)
++        )
++      );
++    }
++
++    const result = await this.#db.query.client
++      .findMany({
++        where: and(eq(client.userId, userId), ...filters),
++        with: { oneTimeLink: true },
++        columns: {
++          privateKey: false,
++          preSharedKey: false,
++        },
++        orderBy: (t, { asc, desc }) => {
++          if (sort === 'desc') {
++            return desc(t.name);
++          } else {
++            // default to asc
++            return asc(t.name);
++          }
++        },
++      })
++      .execute();
++
++    return result.map((row) => ({
++      ...row,
++      createdAt: new Date(row.createdAt),
++      updatedAt: new Date(row.updatedAt),
++    }));
++  }
++
++  /**
++   * Includes WireGuard secrets. JSON API responses should use {@link getPublic}.
++   */
++  get(id: ID) {
++    return this.#statements.findById.execute({ id });
++  }
++
++  /**
++   * Returns one client without sensitive data
++   */
++  getPublic(id: ID) {
++    return this.#statements.findByIdPublic.execute({ id });
++  }
++
++  async create({ name, expiresAt }: ClientCreateType) {
++    const privateKey = await wg.generatePrivateKey();
++    const publicKey = await wg.getPublicKey(privateKey);
++    const preSharedKey = await wg.generatePreSharedKey();
++
++    return this.#db.transaction(async (tx) => {
++      const clients = await tx.query.client.findMany().execute();
++      const clientInterface = await tx.query.wgInterface
++        .findFirst({
++          where: eq(wgInterface.name, WG_ENV.WG_INTERFACE),
++        })
++        .execute();
++
++      if (!clientInterface) {
++        throw new Error('WireGuard interface not found');
++      }
++
++      const clientConfig = await tx.query.userConfig
++        .findFirst({
++          where: eq(userConfig.id, clientInterface.name),
++        })
++        .execute();
++
++      if (!clientConfig) {
++        throw new Error('WireGuard interface configuration not found');
++      }
++
++      const ipv4Cidr = parseCidr(clientInterface.ipv4Cidr);
++      const ipv4Address = nextIP(4, ipv4Cidr, clients);
++      const ipv6Cidr = parseCidr(clientInterface.ipv6Cidr);
++      const ipv6Address = nextIP(6, ipv6Cidr, clients);
++
++      return await tx
++        .insert(client)
++        .values({
++          name,
++          // TODO: properly assign user id
++          userId: 1,
++          interfaceId: WG_ENV.WG_INTERFACE,
++          expiresAt,
++          privateKey,
++          publicKey,
++          preSharedKey,
++          ipv4Address,
++          ipv6Address,
++          mtu: clientConfig.defaultMtu,
++          jC: clientConfig.defaultJC,
++          jMin: clientConfig.defaultJMin,
++          jMax: clientConfig.defaultJMax,
++          i1: clientConfig.defaultI1,
++          i2: clientConfig.defaultI2,
++          i3: clientConfig.defaultI3,
++          i4: clientConfig.defaultI4,
++          i5: clientConfig.defaultI5,
++          persistentKeepalive: clientConfig.defaultPersistentKeepalive,
++          serverAllowedIps: [],
++          enabled: true,
++        })
++        .returning({ clientId: client.id })
++        .execute();
++    });
++  }
++
 +  async createDeviceHeldKey({ name, publicKey }: DeviceHeldClientCreateType) {
 +    const preSharedKey = await wg.generatePreSharedKey();
 +
@@ -116,23 +1120,1156 @@ diff --git a/src/server/database/repositories/client/service.ts b/src/server/dat
 +  }
 +
 +  toggle(id: ID, enabled: boolean) {
-     return this.#statements.toggle.execute({ id, enabled });
-   }
++    return this.#statements.toggle.execute({ id, enabled });
++  }
++
++  delete(id: ID) {
++    return this.#statements.delete.execute({ id });
++  }
++
++  update(id: ID, data: UpdateClientType) {
++    return this.#db.transaction(async (tx) => {
++      const clientInterface = await tx.query.wgInterface
++        .findFirst({
++          where: eq(wgInterface.name, WG_ENV.WG_INTERFACE),
++        })
++        .execute();
++
++      if (!clientInterface) {
++        throw new Error('WireGuard interface not found');
++      }
++
++      if (!containsCidr(clientInterface.ipv4Cidr, data.ipv4Address)) {
++        throw new Error('IPv4 address is not within the CIDR range');
++      }
++
++      if (!containsCidr(clientInterface.ipv6Cidr, data.ipv6Address)) {
++        throw new Error('IPv6 address is not within the CIDR range');
++      }
++
++      await tx.update(client).set(data).where(eq(client.id, id)).execute();
++    });
++  }
++
++  async createFromExisting({
++    name,
++    enabled,
++    ipv4Address,
++    ipv6Address,
++    preSharedKey,
++    privateKey,
++    publicKey,
++  }: ClientCreateFromExistingType) {
++    const clientConfig = await Database.userConfigs.get();
++
++    return this.#db
++      .insert(client)
++      .values({
++        name,
++        userId: 1,
++        interfaceId: WG_ENV.WG_INTERFACE,
++        privateKey,
++        publicKey,
++        preSharedKey,
++        ipv4Address,
++        ipv6Address,
++        mtu: clientConfig.defaultMtu,
++        jC: clientConfig.defaultJC,
++        jMin: clientConfig.defaultJMin,
++        jMax: clientConfig.defaultJMax,
++        i1: clientConfig.defaultI1,
++        i2: clientConfig.defaultI2,
++        i3: clientConfig.defaultI3,
++        i4: clientConfig.defaultI4,
++        allowedIps: clientConfig.defaultAllowedIps,
++        dns: clientConfig.defaultDns,
++        persistentKeepalive: clientConfig.defaultPersistentKeepalive,
++        serverAllowedIps: [],
++        enabled,
++      })
++      .execute();
++  }
++}
 diff --git a/src/server/utils/config.ts b/src/server/utils/config.ts
 --- a/src/server/utils/config.ts
 +++ b/src/server/utils/config.ts
-@@
-   DISABLE_PASSWORD_AUTH: process.env.DISABLE_PASSWORD_AUTH === 'true',
+@@ -1,107 +1,109 @@
+-import { createDebug } from 'obug';
+-import packageJson from '@@/package.json';
+-
+-import { exec } from '#server/utils/cmd';
+-import { parseInterfaceName } from '#server/utils/interfaceName';
+-import { parseTrustedProxies } from '#server/utils/trustedProxy';
+-import {
+-  OAUTH_PROVIDERS,
+-  isConfiguredOauthProvider,
+-  isValidOauthProvider,
+-} from '#server/utils/oauth';
+-
+-export const RELEASE = 'v' + packageJson.version;
+-
+-export const SERVER_DEBUG = createDebug('Server');
+-
+-export const OLD_ENV = {
+-  /** @deprecated Only for migration purposes */
+-  PASSWORD: process.env.PASSWORD,
+-  /** @deprecated Only for migration purposes */
+-  PASSWORD_HASH: process.env.PASSWORD_HASH,
+-};
+-
+-const detectAwg = async (): Promise<'awg' | 'wg'> => {
+-  /** TODO: delete on next major version */
+-  if (process.env.EXPERIMENTAL_AWG === 'true') {
+-    const OVERRIDE_AUTO_AWG = process.env.OVERRIDE_AUTO_AWG?.toLowerCase();
+-
+-    if (
+-      OVERRIDE_AUTO_AWG === ('wg' as const) ||
+-      OVERRIDE_AUTO_AWG === ('awg' as const)
+-    ) {
+-      return OVERRIDE_AUTO_AWG;
+-    } else {
+-      return await exec('modinfo amneziawg')
+-        .then(() => 'awg' as const)
+-        .catch(() => 'wg' as const);
+-    }
+-  } else return 'wg';
+-};
+-
+-const oauthProviders = process.env.OAUTH_PROVIDERS?.split(',')
+-  .map((v) => v.trim())
+-  .filter((v) => isValidOauthProvider(v))
+-  .filter((v) => isConfiguredOauthProvider(OAUTH_PROVIDERS[v]));
+-
+-export const WG_ENV = {
+-  /** UI is hosted on HTTP instead of HTTPS */
+-  INSECURE: process.env.INSECURE === 'true',
+-  /** Port the UI is listening on */
+-  PORT: assertEnv('PORT'),
+-  /** If IPv6 should be disabled */
+-  DISABLE_IPV6: process.env.DISABLE_IPV6 === 'true',
+-  /** Name of the WireGuard interface */
+-  WG_INTERFACE: parseInterfaceName(process.env.WG_INTERFACE),
+-  WG_EXECUTABLE: await detectAwg(),
+-  DISABLE_VERSION_CHECK: process.env.DISABLE_VERSION_CHECK === 'true',
+-  /** List of enabled and configured OAuth providers */
+-  OAUTH_PROVIDERS: oauthProviders,
+-  /** List of allowed OAuth domains */
+-  OAUTH_ALLOWED_DOMAINS: process.env.OAUTH_ALLOWED_DOMAINS?.split(',').map(
+-    (v) => v.trim()
+-  ),
+-  /** Automatically register users that log in with an OAuth provider */
+-  OAUTH_AUTO_REGISTER: process.env.OAUTH_AUTO_REGISTER === 'true',
+-  /** Which OAuth provider to automatically launch */
+-  OAUTH_AUTO_LAUNCH:
+-    oauthProviders?.find((p) => p === process.env.OAUTH_AUTO_LAUNCH) ?? null,
+-  /** Disable password authentication */
+-  DISABLE_PASSWORD_AUTH: process.env.DISABLE_PASSWORD_AUTH === 'true',
+-  /** Proxies allowed to provide forwarded request information */
+-  TRUSTED_PROXIES: parseTrustedProxies(process.env.TRUSTED_PROXIES),
+-};
+-
+-if (WG_ENV.OAUTH_PROVIDERS && WG_ENV.OAUTH_PROVIDERS.length > 0) {
+-  SERVER_DEBUG(`
+-Enabled OAuth providers: ${WG_ENV.OAUTH_PROVIDERS.join(', ')}
+-Allowed OAuth domains: ${WG_ENV.OAUTH_ALLOWED_DOMAINS?.join(', ') ?? 'All'}
+-OAuth auto register: ${WG_ENV.OAUTH_AUTO_REGISTER ? 'Enabled' : 'Disabled'}
+-Password authentication: ${WG_ENV.DISABLE_PASSWORD_AUTH ? 'Disabled' : 'Enabled'}
+-Auto launch OAuth provider: ${WG_ENV.OAUTH_AUTO_LAUNCH ?? 'None'}
+-`);
+-}
+-
+-export const WG_INITIAL_ENV = {
+-  ENABLED: process.env.INIT_ENABLED === 'true',
+-  USERNAME: process.env.INIT_USERNAME,
+-  PASSWORD: process.env.INIT_PASSWORD,
+-  DNS: process.env.INIT_DNS?.split(',').map((x) => x.trim()),
+-  IPV4_CIDR: process.env.INIT_IPV4_CIDR,
+-  IPV6_CIDR: process.env.INIT_IPV6_CIDR,
+-  ALLOWED_IPS: process.env.INIT_ALLOWED_IPS?.split(',').map((x) => x.trim()),
+-  HOST: process.env.INIT_HOST,
+-  PORT: process.env.INIT_PORT
+-    ? Number.parseInt(process.env.INIT_PORT, 10)
+-    : undefined,
+-};
+-
+-function assertEnv<T extends string>(env: T) {
+-  const val = process.env[env];
+-
+-  if (!val) {
+-    throw new Error(`Missing environment variable: ${env}`);
+-  }
+-
+-  return val;
+-}
++import { createDebug } from 'obug';
++import packageJson from '@@/package.json';
++
++import { exec } from '#server/utils/cmd';
++import { parseInterfaceName } from '#server/utils/interfaceName';
++import { parseTrustedProxies } from '#server/utils/trustedProxy';
++import {
++  OAUTH_PROVIDERS,
++  isConfiguredOauthProvider,
++  isValidOauthProvider,
++} from '#server/utils/oauth';
++
++export const RELEASE = 'v' + packageJson.version;
++
++export const SERVER_DEBUG = createDebug('Server');
++
++export const OLD_ENV = {
++  /** @deprecated Only for migration purposes */
++  PASSWORD: process.env.PASSWORD,
++  /** @deprecated Only for migration purposes */
++  PASSWORD_HASH: process.env.PASSWORD_HASH,
++};
++
++const detectAwg = async (): Promise<'awg' | 'wg'> => {
++  /** TODO: delete on next major version */
++  if (process.env.EXPERIMENTAL_AWG === 'true') {
++    const OVERRIDE_AUTO_AWG = process.env.OVERRIDE_AUTO_AWG?.toLowerCase();
++
++    if (
++      OVERRIDE_AUTO_AWG === ('wg' as const) ||
++      OVERRIDE_AUTO_AWG === ('awg' as const)
++    ) {
++      return OVERRIDE_AUTO_AWG;
++    } else {
++      return await exec('modinfo amneziawg')
++        .then(() => 'awg' as const)
++        .catch(() => 'wg' as const);
++    }
++  } else return 'wg';
++};
++
++const oauthProviders = process.env.OAUTH_PROVIDERS?.split(',')
++  .map((v) => v.trim())
++  .filter((v) => isValidOauthProvider(v))
++  .filter((v) => isConfiguredOauthProvider(OAUTH_PROVIDERS[v]));
++
++export const WG_ENV = {
++  /** UI is hosted on HTTP instead of HTTPS */
++  INSECURE: process.env.INSECURE === 'true',
++  /** Port the UI is listening on */
++  PORT: assertEnv('PORT'),
++  /** If IPv6 should be disabled */
++  DISABLE_IPV6: process.env.DISABLE_IPV6 === 'true',
++  /** Name of the WireGuard interface */
++  WG_INTERFACE: parseInterfaceName(process.env.WG_INTERFACE),
++  WG_EXECUTABLE: await detectAwg(),
++  DISABLE_VERSION_CHECK: process.env.DISABLE_VERSION_CHECK === 'true',
++  /** List of enabled and configured OAuth providers */
++  OAUTH_PROVIDERS: oauthProviders,
++  /** List of allowed OAuth domains */
++  OAUTH_ALLOWED_DOMAINS: process.env.OAUTH_ALLOWED_DOMAINS?.split(',').map(
++    (v) => v.trim()
++  ),
++  /** Automatically register users that log in with an OAuth provider */
++  OAUTH_AUTO_REGISTER: process.env.OAUTH_AUTO_REGISTER === 'true',
++  /** Which OAuth provider to automatically launch */
++  OAUTH_AUTO_LAUNCH:
++    oauthProviders?.find((p) => p === process.env.OAUTH_AUTO_LAUNCH) ?? null,
++  /** Disable password authentication */
++  DISABLE_PASSWORD_AUTH: process.env.DISABLE_PASSWORD_AUTH === 'true',
 +  /** Dedicated token for the owner's private device-provisioning bridge */
 +  HSVP_PROVISIONING_TOKEN: process.env.HSVP_PROVISIONING_TOKEN ?? '',
-   /** Proxies allowed to provide forwarded request information */
-   TRUSTED_PROXIES: parseTrustedProxies(process.env.TRUSTED_PROXIES),
- };
++  /** Proxies allowed to provide forwarded request information */
++  TRUSTED_PROXIES: parseTrustedProxies(process.env.TRUSTED_PROXIES),
++};
++
++if (WG_ENV.OAUTH_PROVIDERS && WG_ENV.OAUTH_PROVIDERS.length > 0) {
++  SERVER_DEBUG(`
++Enabled OAuth providers: ${WG_ENV.OAUTH_PROVIDERS.join(', ')}
++Allowed OAuth domains: ${WG_ENV.OAUTH_ALLOWED_DOMAINS?.join(', ') ?? 'All'}
++OAuth auto register: ${WG_ENV.OAUTH_AUTO_REGISTER ? 'Enabled' : 'Disabled'}
++Password authentication: ${WG_ENV.DISABLE_PASSWORD_AUTH ? 'Disabled' : 'Enabled'}
++Auto launch OAuth provider: ${WG_ENV.OAUTH_AUTO_LAUNCH ?? 'None'}
++`);
++}
++
++export const WG_INITIAL_ENV = {
++  ENABLED: process.env.INIT_ENABLED === 'true',
++  USERNAME: process.env.INIT_USERNAME,
++  PASSWORD: process.env.INIT_PASSWORD,
++  DNS: process.env.INIT_DNS?.split(',').map((x) => x.trim()),
++  IPV4_CIDR: process.env.INIT_IPV4_CIDR,
++  IPV6_CIDR: process.env.INIT_IPV6_CIDR,
++  ALLOWED_IPS: process.env.INIT_ALLOWED_IPS?.split(',').map((x) => x.trim()),
++  HOST: process.env.INIT_HOST,
++  PORT: process.env.INIT_PORT
++    ? Number.parseInt(process.env.INIT_PORT, 10)
++    : undefined,
++};
++
++function assertEnv<T extends string>(env: T) {
++  const val = process.env[env];
++
++  if (!val) {
++    throw new Error(`Missing environment variable: ${env}`);
++  }
++
++  return val;
++}
+diff --git a/src/server/utils/WireGuard.ts b/src/server/utils/WireGuard.ts
+--- a/src/server/utils/WireGuard.ts
++++ b/src/server/utils/WireGuard.ts
+@@ -1,311 +1,319 @@
+-import fs from 'node:fs/promises';
+-
+-import { createDebug } from 'obug';
+-
+-import Database from '#server/utils/Database';
+-import { mergeClientStatuses } from '#server/utils/clientStatus';
+-import { OLD_ENV, WG_ENV } from '#server/utils/config';
+-import { firewall } from '#server/utils/firewall';
+-import { encodeQRCode } from '#server/utils/qr';
+-import type { ID } from '#server/utils/types';
+-import { wg } from '#server/utils/wgHelper';
+-import { setIntervalImmediately } from '#shared/utils/time';
+-import type { InterfaceType } from '#db/repositories/interface/types';
+-import type { ClientQueryType } from '#db/repositories/client/types';
+-
+-const WG_DEBUG = createDebug('WireGuard');
+-
+-const generateRandomHeaderValue = () =>
+-  Math.floor(Math.random() * 2147483642) + 5;
+-
+-class WireGuard {
+-  /**
+-   * Save and sync config
+-   */
+-  async saveConfig() {
+-    const wgInterface = await Database.interfaces.get();
+-    await this.#saveWireguardConfig(wgInterface);
+-    await this.#syncWireguardConfig(wgInterface);
+-    await this.#applyFirewallRules(wgInterface);
+-  }
+-
+-  /**
+-   * Apply firewall rules based on current config
+-   */
+-  async #applyFirewallRules(wgInterface: InterfaceType) {
+-    const clients = await Database.clients.getAll();
+-    const userConfig = await Database.userConfigs.get();
+-    await firewall.rebuildRules(
+-      wgInterface,
+-      clients,
+-      userConfig,
+-      !WG_ENV.DISABLE_IPV6
+-    );
+-  }
+-
+-  /**
+-   * Generates and saves WireGuard config from database
+-   *
+-   * Make sure to pass an updated InterfaceType object
+-   */
+-  async #saveWireguardConfig(wgInterface: InterfaceType) {
+-    const clients = await Database.clients.getAll();
+-    const hooks = await Database.hooks.get();
+-
+-    const result = [];
+-    result.push(
+-      wg.generateServerInterface(wgInterface, hooks, {
+-        enableIpv6: !WG_ENV.DISABLE_IPV6,
+-      })
+-    );
+-
+-    for (const client of clients) {
+-      if (!client.enabled) {
+-        continue;
+-      }
+-      result.push(
+-        wg.generateServerPeer(client, {
+-          enableIpv6: !WG_ENV.DISABLE_IPV6,
+-        })
+-      );
+-    }
+-
+-    result.push('');
+-
+-    WG_DEBUG('Saving Config...');
+-    await fs.writeFile(
+-      `/etc/wireguard/${wgInterface.name}.conf`,
+-      result.join('\n\n'),
+-      {
+-        mode: 0o600,
+-      }
+-    );
+-    WG_DEBUG('Config saved successfully.');
+-  }
+-
+-  async #syncWireguardConfig(wgInterface: InterfaceType) {
+-    WG_DEBUG('Syncing Config...');
+-    await wg.sync(wgInterface.name);
+-    WG_DEBUG('Config synced successfully.');
+-  }
+-
+-  async getClientsForUser(userId: ID, query: ClientQueryType) {
+-    const wgInterface = await Database.interfaces.get();
+-
+-    const dbClients = await Database.clients.getAllForUser(userId, query);
+-
+-    const clients = dbClients.map((client) => ({
+-      ...client,
+-      latestHandshakeAt: null as Date | null,
+-      endpoint: null as string | null,
+-      transferRx: null as number | null,
+-      transferTx: null as number | null,
+-    }));
+-
+-    // Loop WireGuard status
+-    const dump = await wg.dump(wgInterface.name);
+-    return mergeClientStatuses(clients, dump);
+-  }
+-
+-  async dumpByPublicKey(publicKey: string) {
+-    const wgInterface = await Database.interfaces.get();
+-
+-    const dump = await wg.dump(wgInterface.name);
+-    const clientDump = dump.find(
+-      ({ publicKey: dumpPublicKey }) => dumpPublicKey === publicKey
+-    );
+-
+-    return clientDump;
+-  }
+-
+-  async getAllClients(query: ClientQueryType = {}) {
+-    const wgInterface = await Database.interfaces.get();
+-
+-    const dbClients = await Database.clients.getAllPublic(query);
+-
+-    const clients = dbClients.map((client) => ({
+-      ...client,
+-      latestHandshakeAt: null as Date | null,
+-      endpoint: null as string | null,
+-      transferRx: null as number | null,
+-      transferTx: null as number | null,
+-    }));
+-
+-    // Loop WireGuard status
+-    const dump = await wg.dump(wgInterface.name);
+-    return mergeClientStatuses(clients, dump);
+-  }
+-
+-  async getClientConfiguration({ clientId }: { clientId: ID }) {
+-    const wgInterface = await Database.interfaces.get();
+-    const userConfig = await Database.userConfigs.get();
+-
+-    const client = await Database.clients.get(clientId);
+-
+-    if (!client) {
+-      throw new Error('Client not found');
+-    }
+-
+-    return wg.generateClientConfig(wgInterface, userConfig, client, {
+-      enableIpv6: !WG_ENV.DISABLE_IPV6,
+-    });
+-  }
+-
+-  async getClientQRCodeSVG({ clientId }: { clientId: ID }) {
+-    const config = await this.getClientConfiguration({ clientId });
+-    return encodeQRCode(config);
+-  }
+-
+-  cleanClientFilename(name: string): string {
+-    return name
+-      .replace(/[^a-zA-Z0-9_=+.-]/g, '-')
+-      .replace(/(-{2,}|-$)/g, '-')
+-      .replace(/-$/, '')
+-      .substring(0, 32);
+-  }
+-
+-  async Startup() {
+-    WG_DEBUG('Starting WireGuard...');
+-    // let as it has to refetch if keys change
+-    let wgInterface = await Database.interfaces.get();
+-
+-    // default interface has no keys
+-    if (
+-      wgInterface.privateKey === '---default---' &&
+-      wgInterface.publicKey === '---default---'
+-    ) {
+-      WG_DEBUG('Generating new Wireguard Keys...');
+-      const privateKey = await wg.generatePrivateKey();
+-      const publicKey = await wg.getPublicKey(privateKey);
+-
+-      await Database.interfaces.updateKeyPair(privateKey, publicKey);
+-      wgInterface = await Database.interfaces.get();
+-      WG_DEBUG('New Wireguard Keys generated successfully.');
+-    }
+-
+-    if (wgInterface.h1 === '0') {
+-      WG_DEBUG('Generating random AmneziaWG obfuscation parameters...');
+-      const headers = new Set<number>();
+-
+-      while (headers.size < 4) {
+-        headers.add(generateRandomHeaderValue());
+-      }
+-      const [h1, h2, h3, h4] = Array.from(headers);
+-
+-      wgInterface.h1 = String(h1)!;
+-      wgInterface.h2 = String(h2)!;
+-      wgInterface.h3 = String(h3)!;
+-      wgInterface.h4 = String(h4)!;
+-
+-      Database.interfaces.update(wgInterface);
+-    }
+-
+-    WG_DEBUG(`Starting Wireguard Interface ${wgInterface.name}...`);
+-    await this.#saveWireguardConfig(wgInterface);
+-    await wg.down(wgInterface.name).catch(() => {});
+-    await wg.up(wgInterface.name).catch((err) => {
+-      if (
+-        err &&
+-        err.message &&
+-        err.message.includes(`Cannot find device "${wgInterface.name}"`)
+-      ) {
+-        throw new Error(
+-          `WireGuard exited with the error: Cannot find device "${wgInterface.name}"\nThis usually means that your host's kernel does not support WireGuard!`,
+-          { cause: err.message }
+-        );
+-      }
+-
+-      throw err;
+-    });
+-    await this.#syncWireguardConfig(wgInterface);
+-    WG_DEBUG(`Wireguard Interface ${wgInterface.name} started successfully.`);
+-
+-    // Check if firewall was enabled but iptables isn't available
+-    if (wgInterface.firewallEnabled) {
+-      const enableIpv6 = !WG_ENV.DISABLE_IPV6;
+-      const iptablesAvailable = await firewall.isAvailable(enableIpv6);
+-      if (!iptablesAvailable) {
+-        const requiredTools = enableIpv6 ? 'iptables/ip6tables' : 'iptables';
+-        console.warn(
+-          `WARNING: Per-Client Firewall is enabled but ${requiredTools} is not available. Disabling firewall feature. Please install ${requiredTools} to use this feature.`
+-        );
+-        await Database.interfaces.setFirewallEnabled(false);
+-        wgInterface.firewallEnabled = false; // Update local copy
+-      }
+-    }
+-
+-    WG_DEBUG('Applying firewall rules...');
+-    await this.#applyFirewallRules(wgInterface);
+-    WG_DEBUG('Firewall rules applied successfully.');
+-
+-    WG_DEBUG('Starting Cron Job...');
+-    await this.startCronJob();
+-    WG_DEBUG('Cron Job started successfully.');
+-  }
+-
+-  // TODO: handle as worker_thread
+-  async startCronJob() {
+-    setIntervalImmediately(() => {
+-      this.cronJob().catch((err) => {
+-        WG_DEBUG('Running Cron Job failed.');
+-        console.error(err);
+-      });
+-    }, 60 * 1000);
+-  }
+-
+-  // Shutdown wireguard
+-  async Shutdown() {
+-    const wgInterface = await Database.interfaces.get();
+-    await wg.down(wgInterface.name).catch(() => {});
+-  }
+-
+-  async Restart() {
+-    const wgInterface = await Database.interfaces.get();
+-    await wg.restart(wgInterface.name);
+-  }
+-
+-  async cronJob() {
+-    const clients = await Database.clients.getAll();
+-    let needsSave = false;
+-    // Expires Feature
+-    for (const client of clients) {
+-      if (client.enabled !== true) continue;
+-      if (
+-        client.expiresAt !== null &&
+-        new Date() > new Date(client.expiresAt)
+-      ) {
+-        WG_DEBUG(`Client ${client.id} expired.`);
+-        await Database.clients.toggle(client.id, false);
+-        needsSave = true;
+-      }
+-    }
+-    // One Time Link Feature
+-    for (const client of clients) {
+-      if (
+-        client.oneTimeLink !== null &&
+-        new Date() > new Date(client.oneTimeLink.expiresAt)
+-      ) {
+-        WG_DEBUG(`OneTimeLink for Client ${client.id} expired.`);
+-        await Database.oneTimeLinks.delete(client.id);
+-        // otl does not need wireguard sync
+-      }
+-    }
+-
+-    if (needsSave) {
+-      await this.saveConfig();
+-    }
+-  }
+-}
+-
+-if (OLD_ENV.PASSWORD || OLD_ENV.PASSWORD_HASH) {
+-  throw new Error(
+-    `
+-You are using an invalid Configuration for wg-easy
+-Please follow the instructions on https://wg-easy.github.io/wg-easy/latest/advanced/migrate/from-14-to-15/ to migrate
+-`
+-  );
+-}
+-
+-// TODO: make static or object
+-
+-export default new WireGuard();
++import fs from 'node:fs/promises';
++import { createError } from 'h3';
++
++import { createDebug } from 'obug';
++
++import Database from '#server/utils/Database';
++import { mergeClientStatuses } from '#server/utils/clientStatus';
++import { OLD_ENV, WG_ENV } from '#server/utils/config';
++import { firewall } from '#server/utils/firewall';
++import { encodeQRCode } from '#server/utils/qr';
++import type { ID } from '#server/utils/types';
++import { wg } from '#server/utils/wgHelper';
++import { setIntervalImmediately } from '#shared/utils/time';
++import type { InterfaceType } from '#db/repositories/interface/types';
++import type { ClientQueryType } from '#db/repositories/client/types';
++
++const WG_DEBUG = createDebug('WireGuard');
++
++const generateRandomHeaderValue = () =>
++  Math.floor(Math.random() * 2147483642) + 5;
++
++class WireGuard {
++  /**
++   * Save and sync config
++   */
++  async saveConfig() {
++    const wgInterface = await Database.interfaces.get();
++    await this.#saveWireguardConfig(wgInterface);
++    await this.#syncWireguardConfig(wgInterface);
++    await this.#applyFirewallRules(wgInterface);
++  }
++
++  /**
++   * Apply firewall rules based on current config
++   */
++  async #applyFirewallRules(wgInterface: InterfaceType) {
++    const clients = await Database.clients.getAll();
++    const userConfig = await Database.userConfigs.get();
++    await firewall.rebuildRules(
++      wgInterface,
++      clients,
++      userConfig,
++      !WG_ENV.DISABLE_IPV6
++    );
++  }
++
++  /**
++   * Generates and saves WireGuard config from database
++   *
++   * Make sure to pass an updated InterfaceType object
++   */
++  async #saveWireguardConfig(wgInterface: InterfaceType) {
++    const clients = await Database.clients.getAll();
++    const hooks = await Database.hooks.get();
++
++    const result = [];
++    result.push(
++      wg.generateServerInterface(wgInterface, hooks, {
++        enableIpv6: !WG_ENV.DISABLE_IPV6,
++      })
++    );
++
++    for (const client of clients) {
++      if (!client.enabled) {
++        continue;
++      }
++      result.push(
++        wg.generateServerPeer(client, {
++          enableIpv6: !WG_ENV.DISABLE_IPV6,
++        })
++      );
++    }
++
++    result.push('');
++
++    WG_DEBUG('Saving Config...');
++    await fs.writeFile(
++      `/etc/wireguard/${wgInterface.name}.conf`,
++      result.join('\n\n'),
++      {
++        mode: 0o600,
++      }
++    );
++    WG_DEBUG('Config saved successfully.');
++  }
++
++  async #syncWireguardConfig(wgInterface: InterfaceType) {
++    WG_DEBUG('Syncing Config...');
++    await wg.sync(wgInterface.name);
++    WG_DEBUG('Config synced successfully.');
++  }
++
++  async getClientsForUser(userId: ID, query: ClientQueryType) {
++    const wgInterface = await Database.interfaces.get();
++
++    const dbClients = await Database.clients.getAllForUser(userId, query);
++
++    const clients = dbClients.map((client) => ({
++      ...client,
++      latestHandshakeAt: null as Date | null,
++      endpoint: null as string | null,
++      transferRx: null as number | null,
++      transferTx: null as number | null,
++    }));
++
++    // Loop WireGuard status
++    const dump = await wg.dump(wgInterface.name);
++    return mergeClientStatuses(clients, dump);
++  }
++
++  async dumpByPublicKey(publicKey: string) {
++    const wgInterface = await Database.interfaces.get();
++
++    const dump = await wg.dump(wgInterface.name);
++    const clientDump = dump.find(
++      ({ publicKey: dumpPublicKey }) => dumpPublicKey === publicKey
++    );
++
++    return clientDump;
++  }
++
++  async getAllClients(query: ClientQueryType = {}) {
++    const wgInterface = await Database.interfaces.get();
++
++    const dbClients = await Database.clients.getAllPublic(query);
++
++    const clients = dbClients.map((client) => ({
++      ...client,
++      latestHandshakeAt: null as Date | null,
++      endpoint: null as string | null,
++      transferRx: null as number | null,
++      transferTx: null as number | null,
++    }));
++
++    // Loop WireGuard status
++    const dump = await wg.dump(wgInterface.name);
++    return mergeClientStatuses(clients, dump);
++  }
++
++  async getClientConfiguration({ clientId }: { clientId: ID }) {
++    const wgInterface = await Database.interfaces.get();
++    const userConfig = await Database.userConfigs.get();
++
++    const client = await Database.clients.get(clientId);
++
++    if (!client) {
++      throw new Error('Client not found');
++    }
++    if (client.keyMode === 'device') {
++      throw createError({
++        statusCode: 409,
++        statusMessage:
++          'This client keeps its private key on the device; a server-generated configuration is unavailable',
++      });
++    }
++
++    return wg.generateClientConfig(wgInterface, userConfig, client, {
++      enableIpv6: !WG_ENV.DISABLE_IPV6,
++    });
++  }
++
++  async getClientQRCodeSVG({ clientId }: { clientId: ID }) {
++    const config = await this.getClientConfiguration({ clientId });
++    return encodeQRCode(config);
++  }
++
++  cleanClientFilename(name: string): string {
++    return name
++      .replace(/[^a-zA-Z0-9_=+.-]/g, '-')
++      .replace(/(-{2,}|-$)/g, '-')
++      .replace(/-$/, '')
++      .substring(0, 32);
++  }
++
++  async Startup() {
++    WG_DEBUG('Starting WireGuard...');
++    // let as it has to refetch if keys change
++    let wgInterface = await Database.interfaces.get();
++
++    // default interface has no keys
++    if (
++      wgInterface.privateKey === '---default---' &&
++      wgInterface.publicKey === '---default---'
++    ) {
++      WG_DEBUG('Generating new Wireguard Keys...');
++      const privateKey = await wg.generatePrivateKey();
++      const publicKey = await wg.getPublicKey(privateKey);
++
++      await Database.interfaces.updateKeyPair(privateKey, publicKey);
++      wgInterface = await Database.interfaces.get();
++      WG_DEBUG('New Wireguard Keys generated successfully.');
++    }
++
++    if (wgInterface.h1 === '0') {
++      WG_DEBUG('Generating random AmneziaWG obfuscation parameters...');
++      const headers = new Set<number>();
++
++      while (headers.size < 4) {
++        headers.add(generateRandomHeaderValue());
++      }
++      const [h1, h2, h3, h4] = Array.from(headers);
++
++      wgInterface.h1 = String(h1)!;
++      wgInterface.h2 = String(h2)!;
++      wgInterface.h3 = String(h3)!;
++      wgInterface.h4 = String(h4)!;
++
++      Database.interfaces.update(wgInterface);
++    }
++
++    WG_DEBUG(`Starting Wireguard Interface ${wgInterface.name}...`);
++    await this.#saveWireguardConfig(wgInterface);
++    await wg.down(wgInterface.name).catch(() => {});
++    await wg.up(wgInterface.name).catch((err) => {
++      if (
++        err &&
++        err.message &&
++        err.message.includes(`Cannot find device "${wgInterface.name}"`)
++      ) {
++        throw new Error(
++          `WireGuard exited with the error: Cannot find device "${wgInterface.name}"\nThis usually means that your host's kernel does not support WireGuard!`,
++          { cause: err.message }
++        );
++      }
++
++      throw err;
++    });
++    await this.#syncWireguardConfig(wgInterface);
++    WG_DEBUG(`Wireguard Interface ${wgInterface.name} started successfully.`);
++
++    // Check if firewall was enabled but iptables isn't available
++    if (wgInterface.firewallEnabled) {
++      const enableIpv6 = !WG_ENV.DISABLE_IPV6;
++      const iptablesAvailable = await firewall.isAvailable(enableIpv6);
++      if (!iptablesAvailable) {
++        const requiredTools = enableIpv6 ? 'iptables/ip6tables' : 'iptables';
++        console.warn(
++          `WARNING: Per-Client Firewall is enabled but ${requiredTools} is not available. Disabling firewall feature. Please install ${requiredTools} to use this feature.`
++        );
++        await Database.interfaces.setFirewallEnabled(false);
++        wgInterface.firewallEnabled = false; // Update local copy
++      }
++    }
++
++    WG_DEBUG('Applying firewall rules...');
++    await this.#applyFirewallRules(wgInterface);
++    WG_DEBUG('Firewall rules applied successfully.');
++
++    WG_DEBUG('Starting Cron Job...');
++    await this.startCronJob();
++    WG_DEBUG('Cron Job started successfully.');
++  }
++
++  // TODO: handle as worker_thread
++  async startCronJob() {
++    setIntervalImmediately(() => {
++      this.cronJob().catch((err) => {
++        WG_DEBUG('Running Cron Job failed.');
++        console.error(err);
++      });
++    }, 60 * 1000);
++  }
++
++  // Shutdown wireguard
++  async Shutdown() {
++    const wgInterface = await Database.interfaces.get();
++    await wg.down(wgInterface.name).catch(() => {});
++  }
++
++  async Restart() {
++    const wgInterface = await Database.interfaces.get();
++    await wg.restart(wgInterface.name);
++  }
++
++  async cronJob() {
++    const clients = await Database.clients.getAll();
++    let needsSave = false;
++    // Expires Feature
++    for (const client of clients) {
++      if (client.enabled !== true) continue;
++      if (
++        client.expiresAt !== null &&
++        new Date() > new Date(client.expiresAt)
++      ) {
++        WG_DEBUG(`Client ${client.id} expired.`);
++        await Database.clients.toggle(client.id, false);
++        needsSave = true;
++      }
++    }
++    // One Time Link Feature
++    for (const client of clients) {
++      if (
++        client.oneTimeLink !== null &&
++        new Date() > new Date(client.oneTimeLink.expiresAt)
++      ) {
++        WG_DEBUG(`OneTimeLink for Client ${client.id} expired.`);
++        await Database.oneTimeLinks.delete(client.id);
++        // otl does not need wireguard sync
++      }
++    }
++
++    if (needsSave) {
++      await this.saveConfig();
++    }
++  }
++}
++
++if (OLD_ENV.PASSWORD || OLD_ENV.PASSWORD_HASH) {
++  throw new Error(
++    `
++You are using an invalid Configuration for wg-easy
++Please follow the instructions on https://wg-easy.github.io/wg-easy/latest/advanced/migrate/from-14-to-15/ to migrate
++`
++  );
++}
++
++// TODO: make static or object
++
++export default new WireGuard();
+diff --git a/src/server/api/client/[clientId]/generateOneTimeLink.post.ts b/src/server/api/client/[clientId]/generateOneTimeLink.post.ts
+--- a/src/server/api/client/[clientId]/generateOneTimeLink.post.ts
++++ b/src/server/api/client/[clientId]/generateOneTimeLink.post.ts
+@@ -1,23 +1,31 @@
+-import { getValidatedRouterParams } from 'h3';
+-
+-import Database from '#server/utils/Database';
+-import { definePermissionEventHandler } from '#server/utils/handler';
+-import { validateZod } from '#server/utils/types';
+-import { ClientGetSchema } from '#db/repositories/client/types';
+-
+-export default definePermissionEventHandler(
+-  'clients',
+-  'update',
+-  async ({ event, checkPermissions }) => {
+-    const { clientId } = await getValidatedRouterParams(
+-      event,
+-      validateZod(ClientGetSchema, event)
+-    );
+-
+-    const client = await Database.clients.get(clientId);
+-    checkPermissions(client);
+-
+-    await Database.oneTimeLinks.generate(clientId);
+-    return { success: true };
+-  }
+-);
++import { createError, getValidatedRouterParams } from 'h3';
++
++import Database from '#server/utils/Database';
++import { definePermissionEventHandler } from '#server/utils/handler';
++import { validateZod } from '#server/utils/types';
++import { ClientGetSchema } from '#db/repositories/client/types';
++
++export default definePermissionEventHandler(
++  'clients',
++  'update',
++  async ({ event, checkPermissions }) => {
++    const { clientId } = await getValidatedRouterParams(
++      event,
++      validateZod(ClientGetSchema, event)
++    );
++
++    const client = await Database.clients.get(clientId);
++    checkPermissions(client);
++
++    if (client?.keyMode === 'device') {
++      throw createError({
++        statusCode: 409,
++        statusMessage:
++          'One-time configuration links are unavailable for device-held-key clients',
++      });
++    }
++
++    await Database.oneTimeLinks.generate(clientId);
++    return { success: true };
++  }
++);
+diff --git a/src/server/database/migrations/meta/_journal.json b/src/server/database/migrations/meta/_journal.json
+--- a/src/server/database/migrations/meta/_journal.json
++++ b/src/server/database/migrations/meta/_journal.json
+@@ -1,76 +1,83 @@
+-{
+-  "version": "7",
+-  "dialect": "sqlite",
+-  "entries": [
+-    {
+-      "idx": 0,
+-      "version": "6",
+-      "when": 1748426990392,
+-      "tag": "0000_short_skin",
+-      "breakpoints": true
+-    },
+-    {
+-      "idx": 1,
+-      "version": "6",
+-      "when": 1748427001203,
+-      "tag": "0001_classy_the_stranger",
+-      "breakpoints": true
+-    },
+-    {
+-      "idx": 2,
+-      "version": "6",
+-      "when": 1761298328460,
+-      "tag": "0002_keen_sleepwalker",
+-      "breakpoints": true
+-    },
+-    {
+-      "idx": 3,
+-      "version": "6",
+-      "when": 1770902426367,
+-      "tag": "0003_breezy_colossus",
+-      "breakpoints": true
+-    },
+-    {
+-      "idx": 4,
+-      "version": "6",
+-      "when": 1771352889394,
+-      "tag": "0004_optimal_mandrill",
+-      "breakpoints": true
+-    },
+-    {
+-      "idx": 5,
+-      "version": "6",
+-      "when": 1780035570366,
+-      "tag": "0005_clumsy_korg",
+-      "breakpoints": true
+-    },
+-    {
+-      "idx": 6,
+-      "version": "6",
+-      "when": 1782122902196,
+-      "tag": "0006_clear_leech",
+-      "breakpoints": true
+-    },
+-    {
+-      "idx": 7,
+-      "version": "6",
+-      "when": 1785630544322,
+-      "tag": "0007_blushing_electro",
+-      "breakpoints": true
+-    },
+-    {
+-      "idx": 8,
+-      "version": "6",
+-      "when": 1788760134302,
+-      "tag": "0008_thin_patch",
+-      "breakpoints": true
+-    },
+-    {
+-      "idx": 9,
+-      "version": "6",
+-      "when": 1790082534310,
+-      "tag": "0009_dusty_prodigy",
+-      "breakpoints": true
+-    }
+-  ]
+-}
++{
++  "version": "7",
++  "dialect": "sqlite",
++  "entries": [
++    {
++      "idx": 0,
++      "version": "6",
++      "when": 1748426990392,
++      "tag": "0000_short_skin",
++      "breakpoints": true
++    },
++    {
++      "idx": 1,
++      "version": "6",
++      "when": 1748427001203,
++      "tag": "0001_classy_the_stranger",
++      "breakpoints": true
++    },
++    {
++      "idx": 2,
++      "version": "6",
++      "when": 1761298328460,
++      "tag": "0002_keen_sleepwalker",
++      "breakpoints": true
++    },
++    {
++      "idx": 3,
++      "version": "6",
++      "when": 1770902426367,
++      "tag": "0003_breezy_colossus",
++      "breakpoints": true
++    },
++    {
++      "idx": 4,
++      "version": "6",
++      "when": 1771352889394,
++      "tag": "0004_optimal_mandrill",
++      "breakpoints": true
++    },
++    {
++      "idx": 5,
++      "version": "6",
++      "when": 1780035570366,
++      "tag": "0005_clumsy_korg",
++      "breakpoints": true
++    },
++    {
++      "idx": 6,
++      "version": "6",
++      "when": 1782122902196,
++      "tag": "0006_clear_leech",
++      "breakpoints": true
++    },
++    {
++      "idx": 7,
++      "version": "6",
++      "when": 1785630544322,
++      "tag": "0007_blushing_electro",
++      "breakpoints": true
++    },
++    {
++      "idx": 8,
++      "version": "6",
++      "when": 1788760134302,
++      "tag": "0008_thin_patch",
++      "breakpoints": true
++    },
++    {
++      "idx": 9,
++      "version": "6",
++      "when": 1790082534310,
++      "tag": "0009_dusty_prodigy",
++      "breakpoints": true
++    },
++    {
++      "idx": 10,
++      "version": "6",
++      "when": 1796500000000,
++      "tag": "0010_device_held_keys",
++      "breakpoints": true
++    }
++  ]
++}
 diff --git a/src/server/utils/provisioningAuth.ts b/src/server/utils/provisioningAuth.ts
 new file mode 100644
 --- /dev/null
 +++ b/src/server/utils/provisioningAuth.ts
-@@
+@@ -0,0 +1,50 @@
 +import { timingSafeEqual } from 'node:crypto';
 +import {
 +  createError,
@@ -187,7 +2324,7 @@ diff --git a/src/server/api/provisioning/clients/index.post.ts b/src/server/api/
 new file mode 100644
 --- /dev/null
 +++ b/src/server/api/provisioning/clients/index.post.ts
-@@
+@@ -0,0 +1,71 @@
 +import { createError, readValidatedBody } from 'h3';
 +
 +import Database from '#server/utils/Database';
@@ -224,7 +2361,8 @@ new file mode 100644
 +      Database.userConfigs.get(),
 +    ]);
 +    const address =
-+      client.ipv4Address + '/32' +
++      client.ipv4Address +
++      '/32' +
 +      (WG_ENV.DISABLE_IPV6 ? '' : ', ' + client.ipv6Address + '/128');
 +
 +    return {
@@ -262,8 +2400,12 @@ diff --git a/src/server/api/provisioning/clients/[clientId].patch.ts b/src/serve
 new file mode 100644
 --- /dev/null
 +++ b/src/server/api/provisioning/clients/[clientId].patch.ts
-@@
-+import { createError, getValidatedRouterParams, readValidatedBody } from 'h3';
+@@ -0,0 +1,58 @@
++import {
++  createError,
++  getValidatedRouterParams,
++  readValidatedBody,
++} from 'h3';
 +import z from 'zod';
 +
 +import Database from '#server/utils/Database';
@@ -317,70 +2459,10 @@ new file mode 100644
 +
 +  return { ok: true, client_id: clientId, enabled };
 +});
-diff --git a/src/server/utils/WireGuard.ts b/src/server/utils/WireGuard.ts
---- a/src/server/utils/WireGuard.ts
-+++ b/src/server/utils/WireGuard.ts
-@@
- import fs from 'node:fs/promises';
-+import { createError } from 'h3';
- 
- import { createDebug } from 'obug';
-@@
-     if (!client) {
-       throw new Error('Client not found');
-     }
-+    if (client.keyMode === 'device') {
-+      throw createError({
-+        statusCode: 409,
-+        statusMessage:
-+          'This client keeps its private key on the device; a server-generated configuration is unavailable',
-+      });
-+    }
- 
-     return wg.generateClientConfig(wgInterface, userConfig, client, {
-diff --git a/src/server/api/client/[clientId]/generateOneTimeLink.post.ts b/src/server/api/client/[clientId]/generateOneTimeLink.post.ts
---- a/src/server/api/client/[clientId]/generateOneTimeLink.post.ts
-+++ b/src/server/api/client/[clientId]/generateOneTimeLink.post.ts
-@@
--import { getValidatedRouterParams } from 'h3';
-+import { createError, getValidatedRouterParams } from 'h3';
-@@
-     const client = await Database.clients.get(clientId);
-     checkPermissions(client);
- 
-+    if (client?.keyMode === 'device') {
-+      throw createError({
-+        statusCode: 409,
-+        statusMessage:
-+          'One-time configuration links are unavailable for device-held-key clients',
-+      });
-+    }
-+
-     await Database.oneTimeLinks.generate(clientId);
 diff --git a/src/server/database/migrations/0010_device_held_keys.sql b/src/server/database/migrations/0010_device_held_keys.sql
 new file mode 100644
 --- /dev/null
 +++ b/src/server/database/migrations/0010_device_held_keys.sql
-@@
+@@ -0,0 +1,2 @@
 +ALTER TABLE clients_table
 +ADD COLUMN key_mode TEXT NOT NULL DEFAULT 'server';
-diff --git a/src/server/database/migrations/meta/_journal.json b/src/server/database/migrations/meta/_journal.json
---- a/src/server/database/migrations/meta/_journal.json
-+++ b/src/server/database/migrations/meta/_journal.json
-@@
-     {
-       "idx": 9,
-       "version": "6",
-       "when": 1790082534310,
-       "tag": "0009_dusty_prodigy",
-       "breakpoints": true
-+    },
-+    {
-+      "idx": 10,
-+      "version": "6",
-+      "when": 1796500000000,
-+      "tag": "0010_device_held_keys",
-+      "breakpoints": true
-     }
-   ]
- }
