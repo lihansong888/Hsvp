@@ -15,7 +15,7 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
-        buildConfigField("String", "HSVP_API_BASE_URL", "\\"${hsvpApiBaseUrl}\\"")
+                buildConfigField("String", "HSVP_API_BASE_URL", "\"${hsvpApiBaseUrl}\"")
     }
 
     buildFeatures {
