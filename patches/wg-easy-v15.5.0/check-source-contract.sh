@@ -19,6 +19,8 @@ require src/server/database/repositories/client/types.ts "export const DeviceHel
 require src/server/database/repositories/client/service.ts "async createDeviceHeldKey({ name, publicKey }: DeviceHeldClientCreateType)"
 require src/server/database/repositories/client/service.ts "keyMode: 'device'"
 require src/server/database/repositories/client/service.ts "privateKey: '',"
+require src/server/database/repositories/client/service.ts "const existingClient = clients.find("
+require src/server/database/repositories/client/service.ts "return [{ clientId: existingClient.id }];"
 require src/server/api/provisioning/clients/index.post.ts "Database.clients.createDeviceHeldKey(input)"
 require src/server/api/provisioning/clients/index.post.ts "await WireGuard.saveConfig()"
 require 'src/server/api/provisioning/clients/[clientId].patch.ts' "Database.clients.toggle(clientId, enabled)"
