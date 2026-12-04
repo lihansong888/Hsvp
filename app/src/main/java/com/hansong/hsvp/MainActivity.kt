@@ -22,7 +22,6 @@ import android.widget.Toast
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
 import com.wireguard.config.Config
-import java.io.ByteArrayInputStream
 import java.util.Locale
 
 /**
@@ -57,9 +56,7 @@ class MainActivity : Activity(), Tunnel {
     }
 
     companion object {
-        private const val REQUEST_IMPORT_CONFIG = 4101
         private const val REQUEST_VPN_PERMISSION = 4102
-        private const val CONFIG_FILE = "private-network.conf"
         private const val COLOR_PRIMARY = 0xFF176B45.toInt()
         private const val COLOR_TEXT = 0xFF17211B.toInt()
         private const val COLOR_MUTED = 0xFF68756D.toInt()
@@ -69,7 +66,6 @@ class MainActivity : Activity(), Tunnel {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         backend = GoBackend(this)
-        loadSavedConfig()
         renderHome()
         refreshProvisioning()
         handler.post(durationUpdater)
@@ -339,33 +335,8 @@ class MainActivity : Activity(), Tunnel {
     @Deprecated("Use Activity Result APIs in a future UI update")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode == REQUEST_IMPORT_CONFIG && resultCode == RESULT_OK) {
-            val uri = data?.data ?: return
-            try {
-                val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    ?: throw IllegalStateException("无法读取所选文件")
-                val parsed = Config.parse(ByteArrayInputStream(bytes))
-                if (connected) disconnect()
-                openFileOutput(CONFIG_FILE, MODE_PRIVATE).use { it.write(bytes) }
-                tunnelConfig = parsed
-                configName = "本设备专属配置"
-                Toast.makeText(this, "设备配置已保存", Toast.LENGTH_SHORT).show()
-                if (showingSettings) renderSettings() else renderHome()
-            } catch (e: Exception) {
-                Toast.makeText(this, "配置导入失败：${e.message ?: "文件格式不正确"}", Toast.LENGTH_LONG).show()
-            }
-        } else if (requestCode == REQUEST_VPN_PERMISSION && resultCode == RESULT_OK) {
+        if (requestCode == REQUEST_VPN_PERMISSION && resultCode == RESULT_OK) {
             startTunnel()
-        }
-    }
-
-    private fun loadSavedConfig() {
-        try {
-            val bytes = openFileInput(CONFIG_FILE).use { it.readBytes() }
-            tunnelConfig = Config.parse(ByteArrayInputStream(bytes))
-            configName = "本设备专属配置"
-        } catch (_: Exception) {
-            tunnelConfig = null
         }
     }
 
