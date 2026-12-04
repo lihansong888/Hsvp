@@ -27,7 +27,7 @@ import java.util.Locale
 
 /**
  * Simple, non-technical client UI for authorized access to a privately owned network.
- * Device provisioning is still manual until the management backend is implemented.
+ * Device provisioning is performed through the configured owner-operated management backend.
  */
 class MainActivity : Activity(), Tunnel {
     private lateinit var backend: GoBackend
@@ -239,13 +239,8 @@ class MainActivity : Activity(), Tunnel {
             13f, COLOR_MUTED
         ))
         addGap(page, 12)
-        if (BuildConfig.HSVP_API_BASE_URL.isBlank()) {
-            page.addView(makeButton("导入管理员签发的配置（临时测试）", false) { chooseConfig() },
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        } else {
-            page.addView(makeButton("重新检查授权状态", false) { refreshProvisioning() },
-                LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        }
+        page.addView(makeButton("重新检查授权状态", false) { refreshProvisioning() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
 
         addGap(page, 28)
         page.addView(text("关于 HS飞速", 17f, COLOR_TEXT, true))
