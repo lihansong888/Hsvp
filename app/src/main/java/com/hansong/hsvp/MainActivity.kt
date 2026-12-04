@@ -41,11 +41,17 @@ class MainActivity : Activity(), Tunnel {
     private var connectedAtMs: Long = 0L
     private var showingSettings = false
     private var provisioningStatus = "后台服务尚未配置"
+    @Volatile private var provisioningInFlight = false
+    private var lastProvisioningCheckMs = 0L
 
     private val handler = Handler(Looper.getMainLooper())
     private val durationUpdater = object : Runnable {
         override fun run() {
             if (connected && !showingSettings) updateConnectionDetails()
+            if (!connected && provisioningStatus.contains("等待管理员批准") &&
+                System.currentTimeMillis() - lastProvisioningCheckMs >= 15_000L) {
+                refreshProvisioning(showLoading = false)
+            }
             handler.postDelayed(this, 1000L)
         }
     }
@@ -255,16 +261,21 @@ class MainActivity : Activity(), Tunnel {
      * Registers this installation automatically and fetches its approved
      * private-network parameters. Runs only when the build has an HTTPS API URL.
      */
-    private fun refreshProvisioning() {
+    private fun refreshProvisioning(showLoading: Boolean = true) {
         val baseUrl = BuildConfig.HSVP_API_BASE_URL
         if (baseUrl.isBlank()) {
             provisioningStatus = "后台服务尚未配置"
             if (!showingSettings) renderHome() else renderSettings()
             return
         }
+        if (provisioningInFlight) return
+        provisioningInFlight = true
+        lastProvisioningCheckMs = System.currentTimeMillis()
         tunnelConfig = null
-        provisioningStatus = "正在向管理后台登记设备…"
-        if (!showingSettings) renderHome() else renderSettings()
+        if (showLoading) {
+            provisioningStatus = "正在向管理后台登记设备…"
+            if (!showingSettings) renderHome() else renderSettings()
+        }
         Thread {
             try {
                 val identity = DeviceKeyStore(this).getOrCreate()
@@ -297,7 +308,6 @@ class MainActivity : Activity(), Tunnel {
                     }
                     "suspended", "revoked" -> {
                         try { backend.setState(this, Tunnel.State.DOWN, null) } catch (_: Exception) {}
-                        tokenStore.clear()
                         runOnUiThread {
                             connected = false
                             connectedAtMs = 0L
@@ -317,6 +327,8 @@ class MainActivity : Activity(), Tunnel {
                     provisioningStatus = "自动获取配置失败：${e.message ?: "请检查网络和后台服务"}"
                     if (showingSettings) renderSettings() else renderHome()
                 }
+            } finally {
+                provisioningInFlight = false
             }
         }.start()
     }
