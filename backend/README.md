@@ -1,58 +1,58 @@
 # HS飞速 provisioning API
 
-This service is for enrolling devices that are explicitly authorized to access an owner-managed private network.
+HS飞速 registers Android devices and controls access to an owner-managed private WireGuard network. Android generates its own WireGuard private key; only the public key is sent to this backend.
 
 ## Requirements
 
 - PHP 8.1+
-- PDO SQLite extension
-- HTTPS at the reverse proxy (the API intentionally does not implement TLS itself)
+- PDO SQLite
+- HTTPS for both this API and the wg-easy management endpoint
+- A wg-easy v15.5.0 image built from the pinned upstream tag with the patch in `patches/wg-easy-v15.5.0/`
 
-## Configure
+## PHP-FPM environment
 
-Set these environment variables in the PHP-FPM pool or hosting environment:
+Set these values in the PHP-FPM pool or hosting environment, never in public files:
 
-- `HSVP_DB_PATH`: absolute SQLite path outside the public web root, e.g. `/www/server/hs-vpn-data/hsvp.sqlite`
-- `HSVP_ADMIN_TOKEN`: a randomly generated secret of at least 32 bytes for API administration. Never put it in Android builds or public files.
-- `HSVP_ADMIN_PASSWORD`: a separate strong password for the web admin page.
+- `HSVP_DB_PATH`: absolute SQLite path outside the public web root, for example `/www/server/hs-vpn-data/hsvp.sqlite`
+- `HSVP_ADMIN_TOKEN`: random secret of at least 32 bytes for direct API administration
+- `HSVP_ADMIN_PASSWORD`: separate strong password for the browser admin page
+- `HSVP_WG_EASY_API_URL`: HTTPS root URL of the patched wg-easy instance, for example `https://vpn.example.com`
+- `HSVP_WG_EASY_API_TOKEN`: random hex secret shared with wg-easy's `HSVP_PROVISIONING_TOKEN`
 
-Point the web root at `backend/public`, or route `/api/v1/*` to `backend/public/index.php` with the hosting rewrite rules. The admin page is `https://your-host/admin.php`.
+Generate a token with `openssl rand -hex 32`. Set the same value as `HSVP_WG_EASY_API_TOKEN` in PHP-FPM and `HSVP_PROVISIONING_TOKEN` in the patched wg-easy container. This is a dedicated machine-to-machine token, not the wg-easy administrator password. Do not put it into Android, JavaScript, the admin HTML, or the Git repository.
 
-## API
+Point the website document root at `backend/public`, or route `/api/v1/*` to `backend/public/index.php`. The browser admin page is `https://your-host/admin.php`.
 
-Device endpoints:
+## Device API
 
-- `POST /api/v1/device-enrollments`: register a device public key; returns a one-time displayed device bearer token and pending status.
-- `GET /api/v1/device-enrollments/{device_id}`: poll approval state using the device bearer token.
-- `GET /api/v1/devices/me/config`: return the approved device's server-side provisioning parameters.
+- `POST /api/v1/device-enrollments`: register a device public key; returns a device bearer token once and sets the device to pending.
+- `GET /api/v1/device-enrollments/{device_id}`: read the device's current state using its bearer token.
+- `GET /api/v1/devices/me/config`: return only the configuration associated with the authenticated device token, after successful approval.
 
-Admin endpoints (send `Authorization: Bearer <HSVP_ADMIN_TOKEN>`):
+## Administrator API
+
+Send `Authorization: Bearer <HSVP_ADMIN_TOKEN>`:
 
 - `GET /api/v1/admin/devices?status=pending`
 - `POST /api/v1/admin/devices/{id}/approve`
 - `POST /api/v1/admin/devices/{id}/suspend`
 - `POST /api/v1/admin/devices/{id}/revoke`
 
-Approval JSON:
+Approval no longer accepts manually typed IP addresses, PSKs, or endpoints. It calls the patched wg-easy provisioning API. wg-easy validates the device public key, allocates unique IPv4/IPv6 addresses from its configured CIDRs, generates a PSK on the server, persists the peer, and synchronizes WireGuard. Only after that succeeds does the PHP backend mark the device approved and store the returned device configuration.
 
-```json
-{
-  "interface_address": "10.66.0.10/32",
-  "dns_servers": [],
-  "server_public_key": "SERVER_WIREGUARD_PUBLIC_KEY",
-  "pre_shared_key": "OPTIONAL_44_CHARACTER_WIREGUARD_PSK",
-  "endpoint": "your-owned-server.example:51820",
-  "allowed_ips": ["10.66.0.0/24"],
-  "persistent_keepalive": 25
-}
-```
+Suspending or revoking a device first disables its wg-easy peer. If the wg-easy request fails, the PHP backend returns an error and does not claim that the device was disabled. Revocation disables the peer and retains the wg-easy record for audit; it does not silently delete historical peer data.
 
-`pre_shared_key` is optional. When supplied, it must be a standard 32-byte WireGuard PSK encoded as 44-character Base64. It is stored with the device provisioning data and returned only through that device's authenticated configuration endpoint. The Android app adds it to the peer configuration; the device private key remains local and is never uploaded.
+## WireGuard backport
 
-The `allowed_ips` value must be limited to private-network ranges that the administrator explicitly intends to expose. Do not use this API to grant general internet routing.
+The source patch targets **only** upstream `wg-easy/wg-easy v15.5.0`. The CI workflow checks out that exact tag, applies the patch, adds the migration snapshot and journal entry, then runs source-contract checks, typecheck, lint, formatting, build, and unit tests.
 
-## Important implementation boundary
+The PHP bridge uses two paths on the patched wg-easy instance:
 
-This first API stores approval state and returns the admin-entered tunnel parameters. The minimal web admin page is included. It does **not** modify the running WireGuard server or create a peer. Before approving a device, its public key must be added to the owner-managed WireGuard server and its tunnel address reserved uniquely. Suspension/revocation blocks future API access; the server-side peer must also be disabled by the administrator.
+- `POST /api/provisioning/clients`: create and synchronize a device-held-key peer, then return the server-side network parameters.
+- `PATCH /api/provisioning/clients/{client_id}`: enable or disable that device peer.
 
-Never upload a device private key. Keep the database and admin token outside the public web root. Back up the SQLite database securely.
+The device private key is never sent to wg-easy or PHP. The patch blocks server-generated configuration downloads and one-time configuration links for device-held-key clients. It also leaves the existing wg-easy administrator authentication and Docker permissions out of the PHP integration.
+
+**Do not point PHP at an unpatched stock v15.5.0 container.** The dedicated provisioning endpoints do not exist in stock v15.5.0. Do not replace or upgrade a running server until the patched image has passed CI and has been validated in an isolated test environment with a disposable database.
+
+Back up the SQLite database before any later deployment. This repository's CI validation does not deploy to a VPS and does not modify a running WireGuard server.
