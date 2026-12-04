@@ -89,7 +89,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
             if ($error === '') {
                 $config = ['device_id'=>$id,'config_version'=>1,
                     'interface'=>['address'=>$address,'dns'=>$dns],
-                    'peer'=>['public_key'=>$serverKey,'endpoint'=>$endpoint,'allowed_ips'=>$allowed,'persistent_keepalive'=>$keepalive]];
+                    'peer'=>['public_key'=>$serverKey,'preshared_key'=>$preSharedKey !== '' ? $preSharedKey : null,
+                        'endpoint'=>$endpoint,'allowed_ips'=>$allowed,'persistent_keepalive'=>$keepalive]];
                 $q=$pdo->prepare('UPDATE devices SET status="approved",config_json=?,updated_at=? WHERE id=? AND status="pending"');
                 $q->execute([json_encode($config,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),gmdate('c'),$id]);
                 if ($q->rowCount() !== 1) $error = '设备不存在或已处理';
@@ -138,7 +139,8 @@ label{display:block;font-weight:600;margin-top:8px}.actions{display:flex;gap:8px
 <div><label>服务器地址和端口</label><input name="endpoint" placeholder="your-server.example:51820" required></div>
 <div><label>允许访问的私人网段（逗号分隔）</label><input name="allowed_ips" placeholder="10.66.0.0/24" required></div>
 <div><label>DNS（可选，逗号分隔）</label><input name="dns_servers" placeholder="留空表示不设置"></div>
-<div><label>Persistent Keepalive</label><input name="persistent_keepalive" type="number" value="25" min="0" max="65535"></div></div>
+<div><label>Persistent Keepalive</label><input name="persistent_keepalive" type="number" value="25" min="0" max="65535"></div>
+<div><label>预共享密钥（可选，WireGuard PSK）</label><input name="pre_shared_key" placeholder="留空表示不使用 PSK"></div></div>
 <p class="muted">批准前，请先在自有 WireGuard 服务器中登记上方显示的设备公钥，并为设备分配唯一地址。</p><button type="submit">批准并下发配置</button></form></details><?php endif; ?>
 <?php if(in_array($d['status'],['pending','approved'],true)): ?><form method="post" class="actions"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><button class="danger" name="action" value="suspend">停用</button><button class="danger" name="action" value="revoke" onclick="return confirm('确定永久撤销该设备？')">撤销</button></form><?php endif; ?>
 </section><?php endforeach; ?>
