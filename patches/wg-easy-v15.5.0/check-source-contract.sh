@@ -8,27 +8,25 @@ require() {
   local file="$1"
   local needle="$2"
   if ! grep -Fq "$needle" "$file"; then
-    echo "FAIL: expected source contract missing: $file :: $needle" >&2
+    echo "FAIL: expected patched source contract missing: $file :: $needle" >&2
     exit 1
   fi
   echo "OK: $file :: $needle"
 }
 
-require src/server/database/repositories/client/schema.ts "privateKey: text('private_key').notNull()"
-require src/server/database/repositories/client/schema.ts "preSharedKey: text('pre_shared_key').notNull()"
-require src/server/database/repositories/client/types.ts "export const ClientCreateSchema = z.object({"
-require src/server/database/repositories/client/types.ts "name: name,"
-require src/server/database/repositories/client/types.ts "expiresAt: expiresAt,"
-require src/server/database/repositories/client/service.ts "async createFromExisting({"
-require src/server/database/repositories/client/service.ts "const ipv4Address = nextIP(4, ipv4Cidr, clients);"
-require src/server/database/repositories/client/service.ts "const ipv6Address = nextIP(6, ipv6Cidr, clients);"
-require src/server/utils/wgHelper.ts 'PresharedKey = ${client.preSharedKey}'
-require src/server/utils/wgHelper.ts 'PrivateKey = ${client.privateKey}'
-require src/server/utils/WireGuard.ts "await this.#syncWireguardConfig(wgInterface);"
-require 'src/server/api/client/[clientId]/configuration.get.ts' 'WireGuard.getClientConfiguration({ clientId })'
-require 'src/server/api/client/[clientId]/qrcode.svg.get.ts' 'WireGuard.getClientQRCodeSVG({ clientId })'
-require 'src/server/api/client/[clientId]/generateOneTimeLink.post.ts' 'Database.oneTimeLinks.generate(clientId)'
-require 'src/server/routes/cnf/[oneTimeLink].ts' 'WireGuard.getClientConfiguration({'
+require src/server/database/repositories/client/schema.ts "keyMode: text('key_mode')."
+require src/server/database/repositories/client/types.ts "export const DeviceHeldClientCreateSchema = z.object({"
+require src/server/database/repositories/client/service.ts "async createDeviceHeldKey({ name, publicKey }: DeviceHeldClientCreateType)"
+require src/server/database/repositories/client/service.ts "keyMode: 'device'"
+require src/server/database/repositories/client/service.ts "privateKey: '',"
+require src/server/api/provisioning/clients/index.post.ts "Database.clients.createDeviceHeldKey(input)"
+require src/server/api/provisioning/clients/index.post.ts "await WireGuard.saveConfig()"
+require 'src/server/api/provisioning/clients/[clientId].patch.ts' "Database.clients.toggle(clientId, enabled)"
+require src/server/utils/provisioningAuth.ts "timingSafeEqual"
+require src/server/utils/config.ts "HSVP_PROVISIONING_TOKEN:"
+require src/server/utils/WireGuard.ts "client.keyMode === 'device'"
+require 'src/server/api/client/[clientId]/generateOneTimeLink.post.ts' "One-time configuration links are unavailable"
+require src/server/database/migrations/0010_device_held_keys.sql "ADD COLUMN key_mode TEXT NOT NULL DEFAULT 'server'"
+require src/server/database/migrations/meta/_journal.json '"tag": "0010_device_held_keys"'
 
-echo "PASS: v15.5.0 device-held-key source contract matches the audited baseline."
-echo "This is an audit gate only; it does not implement or deploy the device-held-key patch."
+echo "PASS: device-held-key backport is applied to the pinned v15.5.0 source."
