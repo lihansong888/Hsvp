@@ -87,7 +87,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
         if (!$device) {
             $error = '设备不存在或已经处理';
         } else {
-            $reserve = $pdo->prepare('UPDATE devices SET status = "provisioning", updated_at = ? WHERE id = ? AND status = "provisioning"');
+            $reserve = $pdo->prepare('UPDATE devices SET status = "provisioning", updated_at = ? WHERE id = ? AND status = "pending"');
             $reserve->execute([gmdate('c'), $id]);
             if ($reserve->rowCount() !== 1) {
                 $error = '设备正在处理中，请稍后刷新';
@@ -107,7 +107,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
                 );
                 $update = $pdo->prepare('UPDATE devices
                     SET status = "approved", config_json = ?, wg_client_id = ?, updated_at = ?
-                    WHERE id = ? AND status = "pending"');
+                    WHERE id = ? AND status = "provisioning"');
                 $update->execute([
                     $configJson,
                     $provisioned['wg_client_id'],
