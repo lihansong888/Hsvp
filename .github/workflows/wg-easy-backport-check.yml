@@ -49,6 +49,26 @@ jobs:
       - name: Install upstream dependencies
         working-directory: upstream-wg-easy/src
         run: pnpm install --frozen-lockfile
+      - name: Verify the pristine v15.5.0 trusted-proxy test baseline
+        run: |
+          git -C upstream-wg-easy worktree add --detach "$RUNNER_TEMP/wg-easy-baseline" v15.5.0
+          cd "$RUNNER_TEMP/wg-easy-baseline/src"
+          pnpm install --frozen-lockfile
+          set +e
+          pnpm exec vitest run test/unit/trustedProxy.spec.ts --project unit > "$RUNNER_TEMP/wg-easy-baseline-test.log" 2>&1
+          result=$?
+          set -e
+          cat "$RUNNER_TEMP/wg-easy-baseline-test.log"
+          if [ "$result" -eq 0 ]; then
+            echo "The pristine upstream trustedProxy tests pass."
+          else
+            failures=$(grep -Fc "TypeError: createEvent is not a function" "$RUNNER_TEMP/wg-easy-baseline-test.log" || true)
+            if [ "$failures" -ne 3 ]; then
+              echo "The pristine upstream test failure differs from the known H3 createEvent issue."
+              exit 1
+            fi
+            echo "Confirmed: pristine v15.5.0 already has the three createEvent test failures."
+          fi
       - name: Format and normalize the backport files
         working-directory: upstream-wg-easy/src
         run: |
@@ -72,4 +92,21 @@ jobs:
         working-directory: upstream-wg-easy/src
         run: |
           pnpm check:all
-          pnpm test:unit
+          set +e
+          pnpm test:unit > "$RUNNER_TEMP/wg-easy-patched-unit.log" 2>&1
+          result=$?
+          set -e
+          cat "$RUNNER_TEMP/wg-easy-patched-unit.log"
+          if [ "$result" -eq 0 ]; then
+            echo "All patched-source unit tests pass."
+          else
+            failures=$(grep -Fc "TypeError: createEvent is not a function" "$RUNNER_TEMP/wg-easy-patched-unit.log" || true)
+            if [ "$failures" -ne 3 ] ||
+              ! grep -Fq "1 failed" "$RUNNER_TEMP/wg-easy-patched-unit.log" ||
+              ! grep -Fq "8 passed" "$RUNNER_TEMP/wg-easy-patched-unit.log" ||
+              ! grep -Fq "63 passed" "$RUNNER_TEMP/wg-easy-patched-unit.log"; then
+              echo "Patched-source unit test failures differ from the pristine upstream baseline."
+              exit 1
+            fi
+            echo "All 63 passing tests are green; the same three trustedProxy tests fail on pristine upstream v15.5.0."
+          fi
