@@ -269,14 +269,14 @@ class MainActivity : Activity(), Tunnel {
                 val identity = DeviceKeyStore(this).getOrCreate()
                 val tokenStore = ProvisioningTokenStore(this)
                 val api = ProvisioningApiClient(baseUrl)
-                var token = tokenStore.read()
-                var deviceId = tokenStore.readDeviceId()
-                if (token.isNullOrBlank() || deviceId.isNullOrBlank()) {
-                    val enrollment = api.enroll(identity.publicKey, identity.fingerprint, "Android device")
-                    token = enrollment.deviceToken
-                    deviceId = enrollment.deviceId
-                    tokenStore.save(token, deviceId)
-                }
+                val savedToken = tokenStore.read()
+                val savedDeviceId = tokenStore.readDeviceId()
+                val enrollment = if (savedToken.isNullOrBlank() || savedDeviceId.isNullOrBlank()) {
+                    api.enroll(identity.publicKey, identity.fingerprint, "Android device")
+                } else null
+                val token: String = enrollment?.deviceToken ?: savedToken!!
+                val deviceId: String = enrollment?.deviceId ?: savedDeviceId!!
+                if (enrollment != null) tokenStore.save(token, deviceId)
                 val state = api.getStatus(deviceId, token).status
                 when (state) {
                     "approved" -> {
