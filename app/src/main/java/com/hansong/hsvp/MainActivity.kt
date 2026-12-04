@@ -8,6 +8,7 @@ import android.view.Gravity
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
@@ -37,14 +38,10 @@ class MainActivity : Activity(), Tunnel {
     }
 
     private fun render() {
-        val root = LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(36, 56, 36, 40)
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-            )
+            setPadding(32, 40, 32, 36)
         }
 
         val title = TextView(this).apply {
@@ -56,40 +53,56 @@ class MainActivity : Activity(), Tunnel {
             text = "安全连接到已授权的私人网络"
             textSize = 14f
             gravity = Gravity.CENTER
-            setPadding(0, 10, 0, 30)
+            setPadding(0, 10, 0, 22)
         }
         statusText = TextView(this).apply {
             textSize = 17f
             gravity = Gravity.CENTER
-            setPadding(0, 16, 0, 16)
+            setPadding(0, 12, 0, 12)
         }
         configText = TextView(this).apply {
             textSize = 14f
             gravity = Gravity.CENTER
-            setPadding(0, 8, 0, 24)
+            setPadding(0, 8, 0, 16)
+        }
+
+        val identity = DeviceKeyStore(this).getOrCreate()
+        val deviceText = TextView(this).apply {
+            text = "本机设备编号：${identity.fingerprint}\n\n设备公钥（提交给管理员登记）：\n${identity.publicKey}"
+            textSize = 12f
+            gravity = Gravity.CENTER
+            setPadding(4, 8, 4, 18)
         }
         val importButton = Button(this).apply {
-            text = "导入私人网络配置"
+            text = "导入管理员签发的配置"
             setOnClickListener { chooseConfig() }
         }
         connectButton = Button(this).apply {
             setOnClickListener { toggleConnection() }
         }
         val note = TextView(this).apply {
-            text = "配置文件仅保存在本机应用私有目录。请只导入管理员为本设备签发的配置。"
+            text = "设备私钥由本机生成，并使用 Android Keystore 加密保存；不会显示或上传。每台设备请使用独立配置。"
             textSize = 12f
             gravity = Gravity.CENTER
-            setPadding(0, 28, 0, 0)
+            setPadding(0, 20, 0, 0)
         }
 
-        root.addView(title)
-        root.addView(subtitle)
-        root.addView(statusText)
-        root.addView(configText)
-        root.addView(importButton)
-        root.addView(connectButton)
-        root.addView(note)
-        setContentView(root)
+        content.addView(title)
+        content.addView(subtitle)
+        content.addView(statusText)
+        content.addView(configText)
+        content.addView(deviceText)
+        content.addView(importButton)
+        content.addView(connectButton)
+        content.addView(note)
+
+        setContentView(ScrollView(this).apply {
+            isFillViewport = true
+            addView(content, ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ))
+        })
         refreshUi()
     }
 
@@ -139,7 +152,7 @@ class MainActivity : Activity(), Tunnel {
             return
         }
         if (tunnelConfig == null) {
-            statusText.text = "请先导入管理员签发的配置"
+            statusText.text = "请先导入管理员为本设备签发的配置"
             return
         }
         try {
