@@ -499,7 +499,7 @@ diff --git a/src/server/database/repositories/client/types.ts b/src/server/datab
 diff --git a/src/server/database/repositories/client/service.ts b/src/server/database/repositories/client/service.ts
 --- a/src/server/database/repositories/client/service.ts
 +++ b/src/server/database/repositories/client/service.ts
-@@ -1,309 +1,387 @@
+@@ -1,309 +1,397 @@
 -import { eq, sql, or, like, and } from 'drizzle-orm';
 -import { containsCidr, parseCidr } from 'cidr-tools';
 -
@@ -1056,8 +1056,21 @@ diff --git a/src/server/database/repositories/client/service.ts b/src/server/dat
 +
 +    return this.#db.transaction(async (tx) => {
 +      const clients = await tx.query.client.findMany().execute();
-+      if (clients.some((existing) => existing.publicKey === publicKey)) {
-+        throw new Error('WireGuard public key is already registered');
++      const existingClient = clients.find(
++        (existing) => existing.publicKey === publicKey
++      );
++      if (existingClient) {
++        if (existingClient.keyMode !== 'device') {
++          throw new Error('WireGuard public key is already registered');
++        }
++        if (!existingClient.enabled) {
++          await tx
++            .update(client)
++            .set({ enabled: true })
++            .where(eq(client.id, existingClient.id))
++            .execute();
++        }
++        return [{ clientId: existingClient.id }];
 +      }
 +
 +      const clientInterface = await tx.query.wgInterface
