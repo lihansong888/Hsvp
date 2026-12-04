@@ -13,7 +13,8 @@ data class DeviceTunnelProvisioning(
     val serverPublicKey: String,
     val endpoint: String,
     val allowedIps: List<String>,
-    val persistentKeepalive: Int = 25
+    val persistentKeepalive: Int = 25,
+    val preSharedKey: String? = null
 )
 
 /**
@@ -31,6 +32,11 @@ internal class DeviceTunnelConfig(private val keyStore: DeviceKeyStore) {
         require(provisioning.allowedIps.all(::isSingleLine)) { "访问网段格式无效" }
         require(provisioning.dnsServers.all(::isSingleLine)) { "DNS 地址格式无效" }
         require(provisioning.persistentKeepalive in 0..65535) { "Keepalive 参数无效" }
+        provisioning.preSharedKey?.let {
+            require(isSingleLine(it) && it.matches(Regex("^[A-Za-z0-9+/]{43}=$"))) {
+                "无效的预共享密钥"
+            }
+        }
 
         val privateKey = keyStore.readPrivateKeyForTunnel()
         val configText = buildString {
@@ -43,6 +49,7 @@ internal class DeviceTunnelConfig(private val keyStore: DeviceKeyStore) {
             appendLine()
             appendLine("[Peer]")
             appendLine("PublicKey = ${provisioning.serverPublicKey}")
+            provisioning.preSharedKey?.let { appendLine("PresharedKey = $it") }
             appendLine("Endpoint = ${provisioning.endpoint}")
             appendLine("AllowedIPs = ${provisioning.allowedIps.joinToString(", ")}")
             if (provisioning.persistentKeepalive > 0) {
