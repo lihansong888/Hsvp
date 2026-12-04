@@ -37,19 +37,25 @@ jobs:
           java-version: "17"
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
-      - name: Require HTTPS management API URL
+      - name: Compile-check Android app (no distributable artifact)
+        if: github.event_name != 'workflow_dispatch'
+        run: gradle :app:assembleDebug -PhsvpApiBaseUrl="https://ci.invalid/api/v1"
+      - name: Require HTTPS management API URL for installable package
+        if: github.event_name == 'workflow_dispatch'
         env:
           HSVP_API_BASE_URL: ${{ inputs.api_base_url || secrets.HSVP_API_BASE_URL || '' }}
         run: |
           case "$HSVP_API_BASE_URL" in
             https://*/api/v1) ;;
-            *) echo "Set workflow input api_base_url or repository secret HSVP_API_BASE_URL to an HTTPS URL ending in /api/v1"; exit 1 ;;
+            *) echo "Provide workflow input api_base_url (HTTPS URL ending in /api/v1) before building an installable APK"; exit 1 ;;
           esac
       - name: Build one-click debug APK
+        if: github.event_name == 'workflow_dispatch'
         env:
           HSVP_API_BASE_URL: ${{ inputs.api_base_url || secrets.HSVP_API_BASE_URL || '' }}
         run: gradle :app:assembleDebug -PhsvpApiBaseUrl="$HSVP_API_BASE_URL"
-      - name: Upload debug APK
+      - name: Upload one-click APK
+        if: github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@v4
         with:
           name: HS飞速-Android-debug
