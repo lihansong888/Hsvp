@@ -1,8 +1,6 @@
 package com.hansong.hsvp
 
 import android.app.Activity
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
@@ -33,7 +31,6 @@ class MainActivity : Activity(), Tunnel {
     private lateinit var statusText: TextView
     private lateinit var detailText: TextView
     private lateinit var connectButton: Button
-    private lateinit var identityText: TextView
     private var tunnelConfig: Config? = null
     private var configName: String = "尚未完成设备配置"
     private var connected = false
@@ -206,45 +203,36 @@ class MainActivity : Activity(), Tunnel {
         val page = basePage()
         page.addView(text("设置", 27f, COLOR_TEXT, true))
         addGap(page, 8)
-        page.addView(text("设备与连接配置", 14f, COLOR_MUTED))
-        addGap(page, 24)
-
-        page.addView(text("设备身份", 17f, COLOR_TEXT, true))
+        page.addView(text("设备授权状态", 17f, COLOR_TEXT, true))
         addGap(page, 8)
-        val identity = DeviceKeyStore(this).getOrCreate()
-        identityText = text(
-            "设备编号：${identity.fingerprint}\n\n设备公钥：\n${identity.publicKey}",
-            12f, COLOR_MUTED
-        )
-        identityText.setPadding(dp(14), dp(14), dp(14), dp(14))
-        identityText.background = roundedBackground(COLOR_SURFACE, 14)
-        page.addView(identityText)
-        addGap(page, 8)
-        page.addView(makeButton("复制设备公钥", false) {
-            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-            clipboard.setPrimaryClip(ClipData.newPlainText("HS飞速设备公钥", identity.publicKey))
-            Toast.makeText(this, "设备公钥已复制", Toast.LENGTH_SHORT).show()
-        })
-
-        addGap(page, 24)
-        page.addView(text("设备配置", 17f, COLOR_TEXT, true))
-        addGap(page, 8)
-        page.addView(text(
-            if (tunnelConfig == null) "后台状态：$provisioningStatus"
-            else "当前设备配置已就绪：$configName",
-            13f, COLOR_MUTED
-        ))
+        page.addView(text(provisioningStatus, 13f, COLOR_MUTED))
         addGap(page, 12)
-        page.addView(makeButton("重新检查授权状态", false) { refreshProvisioning() },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        page.addView(
+            makeButton("重新检查授权状态", false) { refreshProvisioning() },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
 
         addGap(page, 28)
         page.addView(text("关于 HS飞速", 17f, COLOR_TEXT, true))
         addGap(page, 8)
-        page.addView(text("版本 0.1.0\n用于安全访问本人拥有或明确获准访问的私人网络。", 13f, COLOR_MUTED))
+        page.addView(
+            text(
+                "版本 0.1.0\n用于安全访问本人拥有或明确获准访问的私人网络。",
+                13f,
+                COLOR_MUTED
+            )
+        )
         addGap(page, 24)
-        page.addView(makeButton("返回首页", true) { renderHome() },
-            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        page.addView(
+            makeButton("返回首页", true) { renderHome() },
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            )
+        )
         setPage(page)
     }
 
@@ -338,7 +326,7 @@ class MainActivity : Activity(), Tunnel {
             return
         }
         if (tunnelConfig == null) {
-            Toast.makeText(this, "请先完成设备配置", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, "设备尚未获得连接授权", Toast.LENGTH_SHORT).show()
             renderSettings()
             return
         }
@@ -401,12 +389,17 @@ class MainActivity : Activity(), Tunnel {
 
     private fun updateConnectionDetails() {
         if (!::detailText.isInitialized) return
-        val identity = DeviceKeyStore(this).getOrCreate()
         val duration = if (connected && connectedAtMs > 0L) {
             val seconds = ((System.currentTimeMillis() - connectedAtMs) / 1000L).coerceAtLeast(0L)
             String.format(Locale.getDefault(), "%02d:%02d:%02d", seconds / 3600, (seconds % 3600) / 60, seconds % 60)
         } else "—"
-        detailText.text = "设备编号：${identity.fingerprint}\n连接节点：私人网络节点\n设备配置：${if (tunnelConfig != null) "已就绪" else "待配置"}\n连接时长：$duration"
+        val authorization = when {
+            tunnelConfig != null -> "已授权"
+            provisioningStatus.contains("等待管理员批准") -> "待审批"
+            provisioningStatus.contains("停用") -> "已停用"
+            else -> "未就绪"
+        }
+        detailText.text = "连接节点：私人网络节点\n设备授权：$authorization\n连接时长：$duration"
     }
 
     override fun getName(): String = "hsvp-private-network"
