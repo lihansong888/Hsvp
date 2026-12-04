@@ -15,7 +15,7 @@ internal class ProvisioningTokenStore(context: Context) {
     private val prefs = context.getSharedPreferences("hsvp_provisioning", Context.MODE_PRIVATE)
     private val alias = "hsvp-provisioning-token-v1"
 
-    fun save(token: String) {
+    fun save(token: String, deviceId: String) {
         require(token.isNotBlank())
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
@@ -23,6 +23,7 @@ internal class ProvisioningTokenStore(context: Context) {
         prefs.edit()
             .putString("token_ciphertext", Base64.encodeToString(encrypted, Base64.NO_WRAP))
             .putString("token_iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+            .putString("device_id", deviceId)
             .apply()
         encrypted.fill(0)
     }
@@ -43,6 +44,8 @@ internal class ProvisioningTokenStore(context: Context) {
             ivBytes.fill(0)
         }
     }
+
+    fun readDeviceId(): String? = prefs.getString("device_id", null)
 
     fun clear() {
         prefs.edit().clear().apply()
