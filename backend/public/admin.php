@@ -87,6 +87,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
         if (!$device) {
             $error = '设备不存在或已经处理';
         } else {
+            $reserve = $pdo->prepare('UPDATE devices SET status = "provisioning", updated_at = ? WHERE id = ? AND status = "provisioning"');
+            $reserve->execute([gmdate('c'), $id]);
+            if ($reserve->rowCount() !== 1) {
+                $error = '设备正在处理中，请稍后刷新';
+            } else {
             $provisioned = null;
             try {
                 // Approval is complete only after wg-easy has created and synced
@@ -124,8 +129,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
                         error_log('HSVP failed to disable an orphaned peer after admin approval error: ' . $rollbackError->getMessage());
                     }
                 }
+                $reset = $pdo->prepare('UPDATE devices SET status = "pending", updated_at = ? WHERE id = ? AND status = "provisioning"');
+                $reset->execute([gmdate('c'), $id]);
                 error_log('HSVP admin approval failed: ' . $e->getMessage());
                 $error = 'WireGuard 服务端创建连接失败，设备仍保持待审批状态';
+            }
             }
         }
     } elseif (in_array($action, ['suspend', 'revoke'], true)) {
