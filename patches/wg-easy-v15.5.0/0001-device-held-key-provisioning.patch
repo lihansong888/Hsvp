@@ -499,7 +499,7 @@ diff --git a/src/server/database/repositories/client/types.ts b/src/server/datab
 diff --git a/src/server/database/repositories/client/service.ts b/src/server/database/repositories/client/service.ts
 --- a/src/server/database/repositories/client/service.ts
 +++ b/src/server/database/repositories/client/service.ts
-@@ -1,309 +1,381 @@
+@@ -1,309 +1,384 @@
 -import { eq, sql, or, like, and } from 'drizzle-orm';
 -import { containsCidr, parseCidr } from 'cidr-tools';
 -
@@ -1067,6 +1067,9 @@ diff --git a/src/server/database/repositories/client/service.ts b/src/server/dat
 +        .execute();
 +      if (!clientInterface) {
 +        throw new Error('WireGuard interface not found');
++      }
++      if (clientInterface.publicKey === publicKey) {
++        throw new Error('WireGuard public key must not match the server public key');
 +      }
 +
 +      const clientConfig = await tx.query.userConfig
