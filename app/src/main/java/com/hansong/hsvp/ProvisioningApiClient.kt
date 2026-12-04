@@ -50,13 +50,17 @@ internal class ProvisioningApiClient(baseUrl: String) {
         val response = request("GET", "/devices/me/config", deviceToken, null)
         val iface = response.getJSONObject("interface")
         val peer = response.getJSONObject("peer")
+        val preSharedKey = peer.opt("preshared_key").let {
+            if (it == null || it === JSONObject.NULL) null else it.toString()
+        }
         return DeviceTunnelProvisioning(
             interfaceAddress = iface.getString("address"),
             dnsServers = iface.optJSONArray("dns").toStringList(),
             serverPublicKey = peer.getString("public_key"),
             endpoint = peer.getString("endpoint"),
             allowedIps = peer.getJSONArray("allowed_ips").toStringList(),
-            persistentKeepalive = peer.optInt("persistent_keepalive", 25)
+            persistentKeepalive = peer.optInt("persistent_keepalive", 25),
+            preSharedKey = preSharedKey
         )
     }
 
