@@ -14,6 +14,8 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 header('X-Content-Type-Options: nosniff');
 
+require_once dirname(__DIR__) . '/lib/wg_easy.php';
+
 function reply(int $status, array $body): never {
     http_response_code($status);
     echo json_encode($body, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
@@ -48,8 +50,13 @@ function db(): PDO {
         id TEXT PRIMARY KEY, public_key TEXT NOT NULL, fingerprint TEXT NOT NULL,
         display_name TEXT NOT NULL, platform TEXT NOT NULL, token_hash TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT "pending", config_json TEXT,
+        wg_client_id INTEGER,
         created_at TEXT NOT NULL, updated_at TEXT NOT NULL
     )');
+    $columns = $pdo->query('PRAGMA table_info(devices)')->fetchAll(PDO::FETCH_ASSOC);
+    if (!in_array('wg_client_id', array_column($columns, 'name'), true)) {
+        $pdo->exec('ALTER TABLE devices ADD COLUMN wg_client_id INTEGER');
+    }
     $pdo->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_devices_public_key ON devices(public_key)');
     return $pdo;
 }
@@ -143,37 +150,74 @@ if ($method === 'GET' && $route === '/admin/devices') {
 }
 
 if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/approve$#i', $route, $m)) {
-    $in = body();
-    $address = trim((string)($in['interface_address'] ?? ''));
-    $serverKey = trim((string)($in['server_public_key'] ?? ''));
-    $endpoint = trim((string)($in['endpoint'] ?? ''));
-    $allowed = $in['allowed_ips'] ?? [];
-    $dns = $in['dns_servers'] ?? [];
-    $keepalive = (int)($in['persistent_keepalive'] ?? 25);
-    $preSharedKey = trim((string)($in['pre_shared_key'] ?? ''));
-    if (!one_line($address,128) || !wireguard_key($serverKey) || !one_line($endpoint,255)
-        || !preg_match('/^[^\\s:]+:\\d{1,5}$/', $endpoint) || !is_array($allowed) || count($allowed)<1
-        || !is_array($dns) || $keepalive<0 || $keepalive>65535
-        || ($preSharedKey !== '' && !wireguard_key($preSharedKey))) {
-        reply(422,['error'=>'invalid_provisioning_data']);
+    $deviceQuery = $pdo->prepare('SELECT * FROM devices WHERE id = ? AND status = "pending" LIMIT 1');
+    $deviceQuery->execute([$m[1]]);
+    $device = $deviceQuery->fetch(PDO::FETCH_ASSOC);
+    if (!$device) reply(409, ['error'=>'device_not_pending']);
+
+    $provisioned = null;
+    try {
+        // wg-easy allocates addresses and PSK, persists the peer, and syncs
+        // the active WireGuard interface before this API returns success.
+        $provisioned = hsvp_create_device_peer(
+            (string)$device['display_name'],
+            (string)$device['public_key'],
+            (string)$device['id']
+        );
+        $encoded = json_encode(
+            $provisioned['config'],
+            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR
+        );
+        $update = $pdo->prepare('UPDATE devices
+            SET status = "approved", config_json = ?, wg_client_id = ?, updated_at = ?
+            WHERE id = ? AND status = "pending"');
+        $update->execute([
+            $encoded,
+            $provisioned['wg_client_id'],
+            gmdate('c'),
+            $device['id'],
+        ]);
+
+        if ($update->rowCount() !== 1) {
+            hsvp_set_device_peer_enabled($provisioned['wg_client_id'], false);
+            reply(409, ['error'=>'device_approval_raced']);
+        }
+        reply(200, ['ok'=>true,'device_id'=>$device['id'],'status'=>'approved']);
+    } catch (Throwable $e) {
+        if (is_array($provisioned) && isset($provisioned['wg_client_id'])) {
+            try {
+                hsvp_set_device_peer_enabled((int)$provisioned['wg_client_id'], false);
+            } catch (Throwable $rollbackError) {
+                error_log('HSVP failed to disable an orphaned wg-easy peer after approval error: ' . $rollbackError->getMessage());
+            }
+        }
+        error_log('HSVP device approval failed: ' . $e->getMessage());
+        reply(502, ['error'=>'wireguard_provisioning_failed']);
     }
-    foreach (array_merge($allowed,$dns) as $v) if (!is_string($v) || !one_line($v,128)) reply(422,['error'=>'invalid_network_value']);
-    $config = ['device_id'=>$m[1], 'config_version'=>1,
-        'interface'=>['address'=>$address,'dns'=>array_values($dns)],
-        'peer'=>['public_key'=>$serverKey,'preshared_key'=>$preSharedKey !== '' ? $preSharedKey : null,
-            'endpoint'=>$endpoint,'allowed_ips'=>array_values($allowed),'persistent_keepalive'=>$keepalive]];
-    $q = $pdo->prepare('UPDATE devices SET status="approved", config_json=?, updated_at=? WHERE id=? AND status="pending"');
-    $q->execute([json_encode($config,JSON_UNESCAPED_SLASHES),gmdate('c'),$m[1]]);
-    if ($q->rowCount() !== 1) reply(409,['error'=>'device_not_pending']);
-    reply(200,['ok'=>true,'device_id'=>$m[1],'status'=>'approved']);
 }
 
 if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/(suspend|revoke)$#i', $route, $m)) {
+    $deviceQuery = $pdo->prepare('SELECT id, wg_client_id FROM devices WHERE id = ? LIMIT 1');
+    $deviceQuery->execute([$m[1]]);
+    $device = $deviceQuery->fetch(PDO::FETCH_ASSOC);
+    if (!$device) reply(404, ['error'=>'device_not_found']);
+
+    // Disable the real wg-easy peer first. If that fails, do not report a
+    // successful revocation or change the local authorization state.
+    if (!empty($device['wg_client_id'])) {
+        try {
+            hsvp_set_device_peer_enabled((int)$device['wg_client_id'], false);
+        } catch (Throwable $e) {
+            error_log('HSVP failed to disable wg-easy peer: ' . $e->getMessage());
+            reply(502, ['error'=>'wireguard_peer_disable_failed']);
+        }
+    }
+
     $status = $m[2] === 'suspend' ? 'suspended' : 'revoked';
-    $q = $pdo->prepare('UPDATE devices SET status=?, config_json=NULL, updated_at=? WHERE id=?');
-    $q->execute([$status,gmdate('c'),$m[1]]);
-    if ($q->rowCount() !== 1) reply(404,['error'=>'device_not_found']);
-    reply(200,['ok'=>true,'device_id'=>$m[1],'status'=>$status]);
+    $update = $pdo->prepare('UPDATE devices SET status = ?, config_json = NULL, updated_at = ? WHERE id = ?');
+    $update->execute([$status, gmdate('c'), $m[1]]);
+    if ($update->rowCount() !== 1) reply(404, ['error'=>'device_not_found']);
+    reply(200, ['ok'=>true,'device_id'=>$m[1],'status'=>$status]);
 }
 
 reply(404, ['error'=>'not_found']);
