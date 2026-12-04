@@ -80,9 +80,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
         $allowed = array_values(array_filter(array_map('trim', explode(',', $allowedText))));
         $dns = array_values(array_filter(array_map('trim', explode(',', $dnsText))));
         $keepalive = (int)($_POST['persistent_keepalive'] ?? 25);
+        $preSharedKey = trim((string)($_POST['pre_shared_key'] ?? ''));
         $single = static fn(string $v): bool => $v !== '' && strlen($v) <= 512 && !str_contains($v,"\n") && !str_contains($v,"\r");
-        if (!$single($address) || !$single($serverKey) || !$single($endpoint) || !str_contains($endpoint, ':')
-            || count($allowed) < 1 || $keepalive < 0 || $keepalive > 65535) {
+        $wireguardKey = static function(string $v): bool {
+            if (!preg_match('/^[A-Za-z0-9+\\/]{43}=$/', $v)) return false;
+            $decoded = base64_decode($v, true);
+            return $decoded !== false && strlen($decoded) === 32 && trim($decoded, "\\0") !== '';
+        };
+        if (!$single($address) || !$wireguardKey($serverKey) || !$single($endpoint) || !preg_match('/^[^\\s:]+:\\d{1,5}$/', $endpoint)
+            || count($allowed) < 1 || $keepalive < 0 || $keepalive > 65535
+            || ($preSharedKey !== '' && !$wireguardKey($preSharedKey))) {
             $error = '配置字段不完整或格式无效';
         } else {
             foreach (array_merge($allowed,$dns) as $v) if (!$single($v)) $error = '网段或 DNS 格式无效';
