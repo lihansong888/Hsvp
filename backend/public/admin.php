@@ -86,7 +86,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
         $wireguardKey = static function(string $v): bool {
             if (!preg_match('/^[A-Za-z0-9+\\/]{43}=$/', $v)) return false;
             $decoded = base64_decode($v, true);
-            return $decoded !== false && strlen($decoded) === 32 && trim($decoded, "\\0") !== '';
+            return $decoded !== false && strlen($decoded) === 32 && $decoded !== str_repeat(chr(0), 32);
         };
         if (!$single($address) || !$wireguardKey($serverKey) || !$single($endpoint) || !preg_match('/^[^\\s:]+:\\d{1,5}$/', $endpoint)
             || count($allowed) < 1 || $keepalive < 0 || $keepalive > 65535
