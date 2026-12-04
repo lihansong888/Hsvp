@@ -2155,7 +2155,7 @@ new file mode 100644
 +) =>
 +  defineEventHandler(async (event) => {
 +    const expected = WG_ENV.HSVP_PROVISIONING_TOKEN;
-+    if (!expected) {
++    if (expected.length < 32) {
 +      throw createError({
 +        statusCode: 404,
 +        statusMessage: 'Provisioning endpoint is disabled',
