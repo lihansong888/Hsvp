@@ -28,8 +28,7 @@ jobs:
           extensions: pdo_sqlite
       - name: Validate PHP backend syntax
         run: |
-          php -l backend/public/index.php
-          php -l backend/public/admin.php
+          find backend -name '*.php' -print0 | xargs -0 -n1 php -l
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
