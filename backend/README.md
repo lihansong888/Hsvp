@@ -13,9 +13,10 @@ This service is for enrolling devices that are explicitly authorized to access a
 Set these environment variables in the PHP-FPM pool or hosting environment:
 
 - `HSVP_DB_PATH`: absolute SQLite path outside the public web root, e.g. `/www/server/hs-vpn-data/hsvp.sqlite`
-- `HSVP_ADMIN_TOKEN`: a randomly generated secret of at least 32 bytes. Never put it in Android builds or public files.
+- `HSVP_ADMIN_TOKEN`: a randomly generated secret of at least 32 bytes for API administration. Never put it in Android builds or public files.
+- `HSVP_ADMIN_PASSWORD`: a separate strong password for the web admin page.
 
-Point the web root at `backend/public`, or route `/api/v1/*` to `backend/public/index.php` with the hosting rewrite rules.
+Point the web root at `backend/public`, or route `/api/v1/*` to `backend/public/index.php` with the hosting rewrite rules. The admin page is `https://your-host/admin.php`.
 
 ## API
 
@@ -49,6 +50,6 @@ The `allowed_ips` value must be limited to private-network ranges that the admin
 
 ## Important implementation boundary
 
-This first API stores approval state and returns the admin-entered tunnel parameters. It does **not** modify the running WireGuard server, create a peer, or provide a graphical admin panel yet. Before approving a device, its public key must be added to the owner-managed WireGuard server and its tunnel address reserved uniquely. Suspension/revocation currently blocks future API access; the server-side peer must also be disabled by the administrator. Those server operations are deliberately not automated in this initial backend drop.
+This first API stores approval state and returns the admin-entered tunnel parameters. The minimal web admin page is included. It does **not** modify the running WireGuard server or create a peer. Before approving a device, its public key must be added to the owner-managed WireGuard server and its tunnel address reserved uniquely. Suspension/revocation blocks future API access; the server-side peer must also be disabled by the administrator.
 
 Never upload a device private key. Keep the database and admin token outside the public web root. Back up the SQLite database securely.
