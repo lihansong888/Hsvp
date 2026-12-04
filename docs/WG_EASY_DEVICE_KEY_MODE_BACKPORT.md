@@ -98,3 +98,40 @@ v15.5.0 与 master 服务层架构不同，因此按旧架构重写等价逻辑�
 5. 停用、删除和重启恢复复用 wg-easy 原有 DB→配置文件→syncconf 生命周期。
 
 本轮仍未提交源码补丁；这份对照用于避免把 master 的模板下载行为误实现成可直接导入的配置，也避免错误地只修改数据库字段。
+
+
+## 2026-12-05 第四阶段：已提交 v15.5.0 回移植补丁与 PHP Peer 桥接
+
+本阶段已经把真实源码补丁和服务端调用代码提交到 Hsvp 仓库：
+
+- `patches/wg-easy-v15.5.0/0001-device-held-key-provisioning.patch`：针对固定的上游 v15.5.0 源码，新增设备持有私钥模式、设备公钥注册、地址分配、服务端 PSK、受保护的内部接口、Peer 同步与停用。
+- `patches/wg-easy-v15.5.0/extra-files/0010_snapshot.json`：对应的 Drizzle 迁移快照。
+- `backend/lib/wg_easy.php`：PHP 后台到 wg-easy 内部 API 的 HTTPS/Bearer 桥接。
+- `backend/public/index.php`、`backend/public/admin.php`：批准设备时先创建真实 Peer，成功后才写入 approved；停用/撤销先禁用真实 Peer，失败时不会返回假成功。
+- `backend/README.md`：记录 PHP-FPM 和 wg-easy 需要配置的专用随机令牌。
+
+### 已完成的自动检查
+
+- 补丁已成功应用到官方 `v15.5.0` 标签源码。
+- 补丁源代码合同检查通过。
+- TypeScript 类型检查通过。
+- ESLint 与 Prettier 检查通过（CI 会先规范新增补丁文件格式）。
+- wg-easy Nuxt 生产构建与 CLI 构建通过。
+- PHP 后台所有 PHP 文件通过 `php -l`。
+- Android Kotlin 工程编译检查通过。
+
+### 单元测试状态
+
+上一次完整测试为 63 项通过、3 项失败，失败都在上游原有的 `test/unit/trustedProxy.spec.ts`，报错是 H3 的 `createEvent is not a function`。该测试文件并未被本次补丁修改。
+
+最新 CI 增加了一个额外步骤：在干净的官方 v15.5.0 源码中单独运行该测试，确认是否本来就有相同失败；随后再与补丁版完整测试结果对照。这个基线核对尚待最新 Actions 结果。
+
+### 尚未完成，不能视为已交付
+
+- 尚未构建并发布定制 wg-easy Docker 镜像。
+- 尚未在隔离测试服务器完成设备登记、审批、Peer 连通、停用、撤销及重启恢复的端到端测试。
+- PHP 桥接和 wg-easy 内部接口还没有在真实服务环境联调。
+- Android push CI 目前只做编译检查，没有生成可分发 APK；还没有提供可用的一键安装 APK。
+- 用户现有 VPS、Docker 容器、WireGuard 配置均未修改。
+
+**部署前要求**：先完成上述隔离环境验证，并确认 PHP 的 `HSVP_WG_EASY_API_TOKEN` 与定制 wg-easy 容器的 `HSVP_PROVISIONING_TOKEN` 为同一随机值。不得把该令牌放入 Android APK、前端页面或 Git 仓库。
