@@ -1,0 +1,33 @@
+name: wg-easy v15.5.0 backport source gate
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - "patches/wg-easy-v15.5.0/**"
+      - ".github/workflows/wg-easy-backport-check.yml"
+  pull_request:
+    branches: [ main ]
+    paths:
+      - "patches/wg-easy-v15.5.0/**"
+      - ".github/workflows/wg-easy-backport-check.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Hsvp audit scripts
+        uses: actions/checkout@v4
+      - name: Checkout exact wg-easy release
+        uses: actions/checkout@v4
+        with:
+          repository: wg-easy/wg-easy
+          ref: v15.5.0
+          path: upstream-wg-easy
+          fetch-depth: 1
+      - name: Verify audited source contracts
+        run: bash patches/wg-easy-v15.5.0/check-source-contract.sh upstream-wg-easy
