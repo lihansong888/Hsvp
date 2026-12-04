@@ -73,7 +73,7 @@
 
 `GET /api/v1/device-enrollments/{device_id}`
 
-仅返回该设备自己的状态。待批准时返回 `pending`；批准后返回 `approved` 以及设备令牌获取状态；停用/撤销返回对应状态，不返回配置。
+仅返回该设备自己的状态。待批准时返回 `pending`；批准后返回 `approved`；停用/撤销返回对应状态，不返回配置。
 
 ### 3. 获取设备专属配置
 
@@ -91,12 +91,15 @@
   },
   "peer": {
     "public_key": "<server public key>",
+    "preshared_key": "<optional 32-byte Base64 PSK>",
     "endpoint": "<admin-configured endpoint>",
     "allowed_ips": ["仅限授权的私人网段"],
     "persistent_keepalive": 25
   }
 }
 ```
+
+`preshared_key` 可选；若配置，必须是 32 字节 WireGuard PSK 的标准 Base64 编码。Android 客户端将其写入 Peer 配置。设备私钥仍由 Android 本机生成并保管，绝不由后台下发。
 
 客户端使用本地私钥与这些参数构建 WireGuard 配置。服务端不得返回设备私钥。
 
@@ -126,10 +129,10 @@
 1. 实现数据库迁移与管理员登录/会话。
 2. 实现一次性邀请登记、待审批列表和批准/停用/撤销。
 3. 将已批准设备公钥登记到唯一的现有私人网络节点。
-4. 生成仅包含该设备自身隧道私钥（由客户端持有）以外参数的配置响应。
-5. Android 客户端以本地私钥构建隧道配置并执行连接。
+4. 生成仅包含服务器端 Peer 参数的配置响应；设备私钥只保留在客户端。
+5. Android 客户端以本地私钥构建 WireGuard 配置。
 6. 增加心跳、配置版本和撤销后的断开处理。
 
 ## 尚未实现的部分
 
-本文是接口契约，不代表 API 或后台已经部署。现有 VPS/WireGuard 配置在单独审查并得到所有者明确批准前保持不变。
+本文是接口契约，不代表 API 或后台已经部署。当前后台尚未自动创建 wg-easy Peer；现有 VPS/WireGuard 配置在单独审查并得到所有者明确批准前保持不变。
