@@ -5,7 +5,7 @@ Upstream pin:
 - Annotated tag object: `d2f362ef02fc557bf7dd0e2316396c622680a1a6`
 - Do not target `master` or silently upgrade the running service.
 
-This is a source audit, not a deployable patch. No server has been changed.
+The repository now contains an experimental source patch and CI validation workflow. It is not yet production-deployable. No server has been changed.
 
 ## Confirmed source entry points
 
@@ -61,4 +61,4 @@ This is a source audit, not a deployable patch. No server has been changed.
 8. Verify disable/revoke and restart remove or restore peers correctly.
 9. Run an end-to-end Android handshake test in an isolated environment before considering any production rollout.
 
-**Status:** source audit complete; implementation patch, isolated image, and end-to-end validation are not complete.
+**Status (2026-12-05):** an experimental v15.5.0 patch and PHP provisioning bridge are committed. The patch has passed application, source-contract checks, TypeScript typecheck, lint, formatting, production build, and the unit-test comparison against pristine upstream (63 pass; the same 3 upstream `trustedProxy` tests fail on both trees). A CI Docker-image build/archive step has now been added but has not yet completed. Database migration against a real disposable v15.5.0 database, container boot, PHP-to-wg-easy integration, and Android end-to-end handshake remain unverified. Do not deploy this build to the production VPS.
