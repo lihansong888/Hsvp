@@ -37,6 +37,7 @@ jobs:
           install -D -m 0644 \
             "$GITHUB_WORKSPACE/patches/wg-easy-v15.5.0/extra-files/0010_snapshot.json" \
             upstream-wg-easy/src/server/database/migrations/meta/0010_snapshot.json
+          node -e "const fs=require('fs'); const p='upstream-wg-easy/src/server/database/migrations/meta/_journal.json'; const j=JSON.parse(fs.readFileSync(p,'utf8')); if(!j.entries.some(e=>e.tag==='0010_device_held_keys')) j.entries.push({idx:10,version:'6',when:1796500000000,tag:'0010_device_held_keys',breakpoints:true}); fs.writeFileSync(p, JSON.stringify(j,null,2)+'\\n');"
       - name: Verify patched source contracts
         run: bash patches/wg-easy-v15.5.0/check-source-contract.sh upstream-wg-easy/src
       - name: Set up Node.js
