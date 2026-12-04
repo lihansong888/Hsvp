@@ -94,16 +94,17 @@ if ($method === 'GET' && $route === '/health') reply(200, ['ok'=>true]);
 if ($method === 'POST' && $route === '/device-enrollments') {
     $in = body();
     $publicKey = trim((string)($in['public_key'] ?? ''));
-    $fingerprint = strtoupper(trim((string)($in['device_fingerprint'] ?? '')));
     $name = trim((string)($in['display_name'] ?? 'Android device'));
     $platform = (string)($in['platform'] ?? 'android');
-    if (!wireguard_key($publicKey) || !preg_match('/^[A-F0-9]{16}$/', $fingerprint)
+    if (!wireguard_key($publicKey)
         || !one_line($name, 80) || !in_array($platform, ['android'], true)) {
         reply(422, ['error'=>'invalid_enrollment_data']);
     }
     $duplicate = $pdo->prepare('SELECT id FROM devices WHERE public_key = ? LIMIT 1');
     $duplicate->execute([$publicKey]);
     if ($duplicate->fetchColumn()) reply(409, ['error'=>'public_key_already_registered']);
+    // Derive the displayed key fingerprint server-side; never trust a client label.
+    $fingerprint = strtoupper(substr(hash('sha256', $publicKey), 0, 16));
     $id = uuid();
     $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
     $now = gmdate('c');
