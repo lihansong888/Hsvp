@@ -2102,3 +2102,204 @@ diff --git a/src/server/api/client/[clientId]/generateOneTimeLink.post.ts b/src/
 +    return { success: true };
 +  }
 +);
+diff --git a/src/server/utils/provisioningAuth.ts b/src/server/utils/provisioningAuth.ts
+new file mode 100644
+--- /dev/null
++++ b/src/server/utils/provisioningAuth.ts
+@@ -0,0 +1,50 @@
++import { timingSafeEqual } from 'node:crypto';
++import {
++  createError,
++  defineEventHandler,
++  getHeader,
++  type H3Event,
++} from 'h3';
++
++import { WG_ENV } from '#server/utils/config';
++
++/**
++ * A narrow machine-to-machine boundary for the owner's PHP provisioning
++ * backend. This token is never shipped to Android and is not a wg-easy
++ * administrator credential.
++ */
++export const defineProvisioningEventHandler = (
++  handler: (event: H3Event) => unknown | Promise<unknown>
++) =>
++  defineEventHandler(async (event) => {
++    const expected = WG_ENV.HSVP_PROVISIONING_TOKEN;
++    if (!expected) {
++      throw createError({
++        statusCode: 404,
++        statusMessage: 'Provisioning endpoint is disabled',
++      });
++    }
++
++    const authorization = getHeader(event, 'authorization') ?? '';
++    const supplied = /^Bearer\s+([A-Za-z0-9._~-]+)$/i.exec(authorization)?.[1];
++    if (!supplied) {
++      throw createError({
++        statusCode: 401,
++        statusMessage: 'Unauthorized',
++      });
++    }
++
++    const expectedBytes = Buffer.from(expected, 'utf8');
++    const suppliedBytes = Buffer.from(supplied, 'utf8');
++    if (
++      expectedBytes.length !== suppliedBytes.length ||
++      !timingSafeEqual(expectedBytes, suppliedBytes)
++    ) {
++      throw createError({
++        statusCode: 401,
++        statusMessage: 'Unauthorized',
++      });
++    }
++
++    return handler(event);
++  });
+diff --git a/src/server/api/provisioning/clients/index.post.ts b/src/server/api/provisioning/clients/index.post.ts
+new file mode 100644
+--- /dev/null
++++ b/src/server/api/provisioning/clients/index.post.ts
+@@ -0,0 +1,71 @@
++import { createError, readValidatedBody } from 'h3';
++
++import Database from '#server/utils/Database';
++import WireGuard from '#server/utils/WireGuard';
++import { WG_ENV } from '#server/utils/config';
++import { formatEndpoint } from '#server/utils/endpoint';
++import { defineProvisioningEventHandler } from '#server/utils/provisioningAuth';
++import { validateZod } from '#server/utils/types';
++import { DeviceHeldClientCreateSchema } from '#db/repositories/client/types';
++
++export default defineProvisioningEventHandler(async (event) => {
++  const input = await readValidatedBody(
++    event,
++    validateZod(DeviceHeldClientCreateSchema, event)
++  );
++  const [created] = await Database.clients.createDeviceHeldKey(input);
++  if (!created) {
++    throw createError({
++      statusCode: 500,
++      statusMessage: 'Device peer creation failed',
++    });
++  }
++
++  const clientId = created.clientId;
++  try {
++    await WireGuard.saveConfig();
++
++    const client = await Database.clients.get(clientId);
++    if (!client || client.keyMode !== 'device') {
++      throw new Error('Created device peer could not be reloaded');
++    }
++    const [wgInterface, userConfig] = await Promise.all([
++      Database.interfaces.get(),
++      Database.userConfigs.get(),
++    ]);
++    const address =
++      client.ipv4Address +
++      '/32' +
++      (WG_ENV.DISABLE_IPV6 ? '' : ', ' + client.ipv6Address + '/128');
++
++    return {
++      ok: true,
++      client_id: clientId,
++      interface: {
++        address,
++        dns: client.dns ?? userConfig.defaultDns,
++      },
++      peer: {
++        public_key: wgInterface.publicKey,
++        preshared_key: client.preSharedKey,
++        endpoint: formatEndpoint(userConfig.host, userConfig.port),
++        allowed_ips: client.allowedIps ?? userConfig.defaultAllowedIps,
++        persistent_keepalive: client.persistentKeepalive,
++      },
++    };
++  } catch (error) {
++    await Database.oneTimeLinks.delete(clientId).catch(() => undefined);
++    await Database.clients.delete(clientId);
++    await WireGuard.saveConfig().catch((rollbackError) => {
++      console.error(
++        'Failed to restore WireGuard configuration after provisioning rollback:',
++        rollbackError
++      );
++    });
++    console.error('Device peer provisioning failed:', error);
++    throw createError({
++      statusCode: 503,
++      statusMessage: 'Device provisioning failed; peer creation was rolled back',
++    });
++  }
++});
+diff --git a/src/server/api/provisioning/clients/[clientId].patch.ts b/src/server/api/provisioning/clients/[clientId].patch.ts
+new file mode 100644
+--- /dev/null
++++ b/src/server/api/provisioning/clients/[clientId].patch.ts
+@@ -0,0 +1,58 @@
++import {
++  createError,
++  getValidatedRouterParams,
++  readValidatedBody,
++} from 'h3';
++import z from 'zod';
++
++import Database from '#server/utils/Database';
++import WireGuard from '#server/utils/WireGuard';
++import { defineProvisioningEventHandler } from '#server/utils/provisioningAuth';
++import { validateZod } from '#server/utils/types';
++import { ClientGetSchema } from '#db/repositories/client/types';
++
++const DeviceEnabledSchema = z.object({
++  enabled: z.boolean(),
++});
++
++export default defineProvisioningEventHandler(async (event) => {
++  const { clientId } = await getValidatedRouterParams(
++    event,
++    validateZod(ClientGetSchema, event)
++  );
++  const { enabled } = await readValidatedBody(
++    event,
++    validateZod(DeviceEnabledSchema, event)
++  );
++  const client = await Database.clients.get(clientId);
++
++  if (!client || client.keyMode !== 'device') {
++    throw createError({
++      statusCode: 404,
++      statusMessage: 'Device peer not found',
++    });
++  }
++  if (client.enabled === enabled) {
++    return { ok: true, client_id: clientId, enabled };
++  }
++
++  await Database.clients.toggle(clientId, enabled);
++  try {
++    await WireGuard.saveConfig();
++  } catch (error) {
++    await Database.clients.toggle(clientId, client.enabled);
++    await WireGuard.saveConfig().catch((rollbackError) => {
++      console.error(
++        'Failed to restore WireGuard configuration after device toggle rollback:',
++        rollbackError
++      );
++    });
++    console.error('Device peer state change failed:', error);
++    throw createError({
++      statusCode: 503,
++      statusMessage: 'Device peer state change failed and was rolled back',
++    });
++  }
++
++  return { ok: true, client_id: clientId, enabled };
++});
+diff --git a/src/server/database/migrations/0010_device_held_keys.sql b/src/server/database/migrations/0010_device_held_keys.sql
+new file mode 100644
+--- /dev/null
++++ b/src/server/database/migrations/0010_device_held_keys.sql
+@@ -0,0 +1,2 @@
++ALTER TABLE clients_table
++ADD COLUMN key_mode TEXT NOT NULL DEFAULT 'server';
