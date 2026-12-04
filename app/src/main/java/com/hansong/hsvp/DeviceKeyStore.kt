@@ -11,8 +11,8 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Creates one WireGuard identity per installation and encrypts the private key
- * with an Android Keystore AES-GCM key. Private key material is never exported.
+ * One WireGuard identity per app installation. The private key is encrypted
+ * with an Android Keystore AES-GCM key and is never uploaded to the backend.
  */
 class DeviceKeyStore(private val context: android.content.Context) {
     private val prefs = context.getSharedPreferences("device_identity", android.content.Context.MODE_PRIVATE)
@@ -39,13 +39,42 @@ class DeviceKeyStore(private val context: android.content.Context) {
         return Identity(publicKey, fingerprint(publicKey))
     }
 
-    private fun encrypt(plain: ByteArray): Pair<ByteArray, ByteArray> {
-        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
-        val key = (keyStore.getKey(alias, null) as? SecretKey) ?: createKey()
+    /**
+     * Returns the local private key only for constructing this device's
+     * WireGuard tunnel configuration. Callers must not persist or transmit it.
+     */
+    internal fun readPrivateKeyForTunnel(): String {
+        val ciphertext = prefs.getString("private_ciphertext", null)
+            ?: throw IllegalStateException("设备密钥尚未生成")
+        val iv = prefs.getString("private_iv", null)
+            ?: throw IllegalStateException("设备密钥数据不完整")
+        val encryptedBytes = Base64.decode(ciphertext, Base64.NO_WRAP)
+        val ivBytes = Base64.decode(iv, Base64.NO_WRAP)
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE, key)
-        val encrypted = cipher.doFinal(plain)
-        return encrypted to cipher.iv
+        cipher.init(
+            Cipher.DECRYPT_MODE,
+            loadOrCreateKey(),
+            GCMParameterSpec(128, ivBytes)
+        )
+        val plain = cipher.doFinal(encryptedBytes)
+        return try {
+            String(plain, Charsets.UTF_8)
+        } finally {
+            plain.fill(0)
+            encryptedBytes.fill(0)
+            ivBytes.fill(0)
+        }
+    }
+
+    private fun encrypt(plain: ByteArray): Pair<ByteArray, ByteArray> {
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, loadOrCreateKey())
+        return cipher.doFinal(plain) to cipher.iv
+    }
+
+    private fun loadOrCreateKey(): SecretKey {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        return (keyStore.getKey(alias, null) as? SecretKey) ?: createKey()
     }
 
     private fun createKey(): SecretKey {
