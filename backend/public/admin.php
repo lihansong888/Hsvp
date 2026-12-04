@@ -8,6 +8,8 @@ session_set_cookie_params([
 ]);
 session_start();
 
+require_once dirname(__DIR__) . '/lib/wg_easy.php';
+
 function h(string $v): string { return htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
 function redirect_self(): never {
     header('Location: ' . strtok($_SERVER['REQUEST_URI'] ?? 'admin.php', '?'));
@@ -22,8 +24,13 @@ function admin_db(): PDO {
         id TEXT PRIMARY KEY, public_key TEXT NOT NULL, fingerprint TEXT NOT NULL,
         display_name TEXT NOT NULL, platform TEXT NOT NULL, token_hash TEXT NOT NULL,
         status TEXT NOT NULL DEFAULT "pending", config_json TEXT,
+        wg_client_id INTEGER,
         created_at TEXT NOT NULL, updated_at TEXT NOT NULL
     )');
+    $columns = $pdo->query('PRAGMA table_info(devices)')->fetchAll(PDO::FETCH_ASSOC);
+    if (!in_array('wg_client_id', array_column($columns, 'name'), true)) {
+        $pdo->exec('ALTER TABLE devices ADD COLUMN wg_client_id INTEGER');
+    }
     $pdo->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_devices_public_key ON devices(public_key)');
     return $pdo;
 }
@@ -73,43 +80,76 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
     $id = (string)($_POST['device_id'] ?? '');
     $action = (string)($_POST['action'] ?? '');
     if ($action === 'approve') {
-        $address = trim((string)($_POST['interface_address'] ?? ''));
-        $serverKey = trim((string)($_POST['server_public_key'] ?? ''));
-        $endpoint = trim((string)($_POST['endpoint'] ?? ''));
-        $allowedText = trim((string)($_POST['allowed_ips'] ?? ''));
-        $dnsText = trim((string)($_POST['dns_servers'] ?? ''));
-        $allowed = array_values(array_filter(array_map('trim', explode(',', $allowedText))));
-        $dns = array_values(array_filter(array_map('trim', explode(',', $dnsText))));
-        $keepalive = (int)($_POST['persistent_keepalive'] ?? 25);
-        $preSharedKey = trim((string)($_POST['pre_shared_key'] ?? ''));
-        $single = static fn(string $v): bool => $v !== '' && strlen($v) <= 512 && !str_contains($v,"\n") && !str_contains($v,"\r");
-        $wireguardKey = static function(string $v): bool {
-            if (!preg_match('/^[A-Za-z0-9+\\/]{43}=$/', $v)) return false;
-            $decoded = base64_decode($v, true);
-            return $decoded !== false && strlen($decoded) === 32 && $decoded !== str_repeat(chr(0), 32);
-        };
-        if (!$single($address) || !$wireguardKey($serverKey) || !$single($endpoint) || !preg_match('/^[^\\s:]+:\\d{1,5}$/', $endpoint)
-            || count($allowed) < 1 || $keepalive < 0 || $keepalive > 65535
-            || ($preSharedKey !== '' && !$wireguardKey($preSharedKey))) {
-            $error = '配置字段不完整或格式无效';
+        $find = $pdo->prepare('SELECT * FROM devices WHERE id = ? AND status = "pending" LIMIT 1');
+        $find->execute([$id]);
+        $device = $find->fetch(PDO::FETCH_ASSOC);
+
+        if (!$device) {
+            $error = '设备不存在或已经处理';
         } else {
-            foreach (array_merge($allowed,$dns) as $v) if (!$single($v)) $error = '网段或 DNS 格式无效';
-            if ($error === '') {
-                $config = ['device_id'=>$id,'config_version'=>1,
-                    'interface'=>['address'=>$address,'dns'=>$dns],
-                    'peer'=>['public_key'=>$serverKey,'preshared_key'=>$preSharedKey !== '' ? $preSharedKey : null,
-                        'endpoint'=>$endpoint,'allowed_ips'=>$allowed,'persistent_keepalive'=>$keepalive]];
-                $q=$pdo->prepare('UPDATE devices SET status="approved",config_json=?,updated_at=? WHERE id=? AND status="pending"');
-                $q->execute([json_encode($config,JSON_UNESCAPED_UNICODE|JSON_UNESCAPED_SLASHES),gmdate('c'),$id]);
-                if ($q->rowCount() !== 1) $error = '设备不存在或已处理';
-                else redirect_self();
+            $provisioned = null;
+            try {
+                // Approval is complete only after wg-easy has created and synced
+                // the real WireGuard peer and returned its device parameters.
+                $provisioned = hsvp_create_device_peer(
+                    (string)$device['display_name'],
+                    (string)$device['public_key'],
+                    (string)$device['id']
+                );
+                $configJson = json_encode(
+                    $provisioned['config'],
+                    JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR
+                );
+                $update = $pdo->prepare('UPDATE devices
+                    SET status = "approved", config_json = ?, wg_client_id = ?, updated_at = ?
+                    WHERE id = ? AND status = "pending"');
+                $update->execute([
+                    $configJson,
+                    $provisioned['wg_client_id'],
+                    gmdate('c'),
+                    $id,
+                ]);
+
+                if ($update->rowCount() === 1) {
+                    redirect_self();
+                }
+
+                hsvp_set_device_peer_enabled($provisioned['wg_client_id'], false);
+                $error = '设备状态已变化，未完成授权';
+            } catch (Throwable $e) {
+                if (is_array($provisioned) && isset($provisioned['wg_client_id'])) {
+                    try {
+                        hsvp_set_device_peer_enabled((int)$provisioned['wg_client_id'], false);
+                    } catch (Throwable $rollbackError) {
+                        error_log('HSVP failed to disable an orphaned peer after admin approval error: ' . $rollbackError->getMessage());
+                    }
+                }
+                error_log('HSVP admin approval failed: ' . $e->getMessage());
+                $error = 'WireGuard 服务端创建连接失败，设备仍保持待审批状态';
             }
         }
-    } elseif (in_array($action,['suspend','revoke'],true)) {
-        $status = $action === 'suspend' ? 'suspended' : 'revoked';
-        $q=$pdo->prepare('UPDATE devices SET status=?,config_json=NULL,updated_at=? WHERE id=?');
-        $q->execute([$status,gmdate('c'),$id]);
-        redirect_self();
+    } elseif (in_array($action, ['suspend', 'revoke'], true)) {
+        $find = $pdo->prepare('SELECT id, wg_client_id FROM devices WHERE id = ? LIMIT 1');
+        $find->execute([$id]);
+        $device = $find->fetch(PDO::FETCH_ASSOC);
+
+        if (!$device) {
+            $error = '设备不存在';
+        } else {
+            try {
+                if (!empty($device['wg_client_id'])) {
+                    hsvp_set_device_peer_enabled((int)$device['wg_client_id'], false);
+                }
+                $status = $action === 'suspend' ? 'suspended' : 'revoked';
+                $update = $pdo->prepare('UPDATE devices
+                    SET status = ?, config_json = NULL, updated_at = ? WHERE id = ?');
+                $update->execute([$status, gmdate('c'), $id]);
+                redirect_self();
+            } catch (Throwable $e) {
+                error_log('HSVP admin peer disable failed: ' . $e->getMessage());
+                $error = 'WireGuard 服务端停用失败，设备授权状态未改变';
+            }
+        }
     }
 }
 $statusFilter = (string)($_GET['status'] ?? 'pending');
@@ -140,17 +180,11 @@ label{display:block;font-weight:600;margin-top:8px}.actions{display:flex;gap:8px
 <?php foreach($devices as $d): ?><section class="card">
 <div class="grid"><div><strong><?=h($d['display_name'])?></strong><p class="muted"><?=h($d['status'])?> · <?=h($d['created_at'])?></p><p>设备指纹：<b><?=h($d['fingerprint'])?></b></p><p class="key">设备公钥：<?=h($d['public_key'])?></p></div>
 <div><p>设备 ID</p><p class="key"><?=h($d['id'])?></p><p>平台：<?=h($d['platform'])?></p></div></div>
-<?php if($d['status']==='pending'): ?><details><summary>批准设备并填写专属网络参数</summary>
-<form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><input type="hidden" name="action" value="approve">
-<div class="grid"><div><label>设备隧道地址（例如 10.66.0.10/32）</label><input name="interface_address" required></div>
-<div><label>服务器 WireGuard 公钥</label><input name="server_public_key" required></div>
-<div><label>服务器地址和端口</label><input name="endpoint" placeholder="your-server.example:51820" required></div>
-<div><label>允许访问的私人网段（逗号分隔）</label><input name="allowed_ips" placeholder="10.66.0.0/24" required></div>
-<div><label>DNS（可选，逗号分隔）</label><input name="dns_servers" placeholder="留空表示不设置"></div>
-<div><label>Persistent Keepalive</label><input name="persistent_keepalive" type="number" value="25" min="0" max="65535"></div>
-<div><label>预共享密钥（可选，WireGuard PSK）</label><input name="pre_shared_key" placeholder="留空表示不使用 PSK"></div></div>
-<p class="muted">批准前，请先在自有 WireGuard 服务器中登记上方显示的设备公钥，并为设备分配唯一地址。</p><button type="submit">批准并下发配置</button></form></details><?php endif; ?>
+<?php if($d['status']==='pending'): ?>
+<form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><button type="submit" name="action" value="approve">批准并自动创建连接</button></form>
+<p class="muted">批准后由 wg-easy 自动分配设备地址、生成预共享密钥并创建服务端连接。</p>
+<?php endif; ?>
 <?php if(in_array($d['status'],['pending','approved'],true)): ?><form method="post" class="actions"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><button class="danger" name="action" value="suspend">停用</button><button class="danger" name="action" value="revoke" onclick="return confirm('确定永久撤销该设备？')">撤销</button></form><?php endif; ?>
 </section><?php endforeach; ?>
-<p class="muted">安全提示：该版本负责登记、审批和配置下发。停用/撤销后，仍需在 WireGuard 服务端禁用或删除对应 peer。不要将服务器私钥或管理员密码放入客户端。</p>
+<p class="muted">设备批准、停用和撤销会同步到 wg-easy 服务端。管理密钥仅保存在 PHP 服务端，不会下发到手机。</p>
 </main></html>
