@@ -1,0 +1,121 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * Private machine-to-machine bridge from the Hsvp PHP backend to the
+ * owner's pinned wg-easy provisioning API. The token is never sent to Android.
+ */
+
+function hsvp_wg_easy_request(string $method, string $path, ?array $payload = null): array {
+    $base = rtrim((string)(getenv('HSVP_WG_EASY_API_URL') ?: ''), '/');
+    $token = trim((string)(getenv('HSVP_WG_EASY_API_TOKEN') ?: ''));
+
+    if ($base === '' || $token === '' || !str_starts_with($base, 'https://')
+        || !preg_match('#^/api/provisioning/[A-Za-z0-9/_-]+$#', $path)
+        || !preg_match('/^[A-Za-z0-9._~-]{32,512}$/', $token)) {
+        throw new RuntimeException('wg_easy_bridge_not_configured');
+    }
+
+    $body = $payload === null
+        ? ''
+        : json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR);
+
+    $headers = [
+        'Accept: application/json',
+        'Authorization: Bearer ' . $token,
+        'Connection: close',
+    ];
+    if ($payload !== null) {
+        $headers[] = 'Content-Type: application/json; charset=utf-8';
+    }
+
+    $context = stream_context_create([
+        'http' => [
+            'method' => strtoupper($method),
+            'header' => implode("\r\n", $headers),
+            'content' => $body,
+            'ignore_errors' => true,
+            'timeout' => 20,
+            'protocol_version' => 1.1,
+            'follow_location' => 0,
+            'max_redirects' => 0,
+        ],
+        'ssl' => [
+            'verify_peer' => true,
+            'verify_peer_name' => true,
+            'allow_self_signed' => false,
+        ],
+    ]);
+
+    $response = @file_get_contents($base . $path, false, $context);
+    $status = 0;
+    foreach (($http_response_header ?? []) as $line) {
+        if (preg_match('#^HTTP/\S+\s+(\d{3})#', $line, $matches)) {
+            $status = (int)$matches[1];
+        }
+    }
+
+    $decoded = is_string($response) ? json_decode($response, true) : null;
+    if ($status < 200 || $status >= 300 || !is_array($decoded)) {
+        $reason = is_array($decoded) ? (string)($decoded['statusMessage'] ?? $decoded['error'] ?? 'remote_error') : 'invalid_remote_response';
+        throw new RuntimeException('wg_easy_api_failed_' . $status . '_' . preg_replace('/[^A-Za-z0-9_-]/', '_', $reason));
+    }
+    return $decoded;
+}
+
+/**
+ * Creates a real wg-easy peer and converts its response to the Android API shape.
+ * wg-easy allocates the tunnel addresses and PSK itself.
+ *
+ * @return array{wg_client_id:int, config:array}
+ */
+function hsvp_create_device_peer(string $name, string $publicKey, string $deviceId): array {
+    $remote = hsvp_wg_easy_request('POST', '/api/provisioning/clients', [
+        'name' => $name,
+        'publicKey' => $publicKey,
+    ]);
+
+    $clientId = filter_var($remote['client_id'] ?? null, FILTER_VALIDATE_INT);
+    $interface = $remote['interface'] ?? null;
+    $peer = $remote['peer'] ?? null;
+
+    if (!$clientId || !is_array($interface) || !is_array($peer)
+        || !is_string($interface['address'] ?? null)
+        || !is_array($interface['dns'] ?? null)
+        || !is_string($peer['public_key'] ?? null)
+        || !is_string($peer['preshared_key'] ?? null)
+        || !is_string($peer['endpoint'] ?? null)
+        || !is_array($peer['allowed_ips'] ?? null)
+        || !is_int($peer['persistent_keepalive'] ?? null)) {
+        throw new RuntimeException('invalid_wg_easy_provisioning_response');
+    }
+
+    $config = [
+        'device_id' => $deviceId,
+        'config_version' => 1,
+        'interface' => [
+            'address' => $interface['address'],
+            'dns' => array_values($interface['dns']),
+        ],
+        'peer' => [
+            'public_key' => $peer['public_key'],
+            'preshared_key' => $peer['preshared_key'],
+            'endpoint' => $peer['endpoint'],
+            'allowed_ips' => array_values($peer['allowed_ips']),
+            'persistent_keepalive' => $peer['persistent_keepalive'],
+        ],
+    ];
+
+    return ['wg_client_id' => (int)$clientId, 'config' => $config];
+}
+
+function hsvp_set_device_peer_enabled(int $clientId, bool $enabled): void {
+    if ($clientId < 1) {
+        throw new RuntimeException('invalid_wg_client_id');
+    }
+    hsvp_wg_easy_request(
+        'PATCH',
+        '/api/provisioning/clients/' . $clientId,
+        ['enabled' => $enabled]
+    );
+}
