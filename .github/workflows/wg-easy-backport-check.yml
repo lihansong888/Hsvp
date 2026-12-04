@@ -49,7 +49,7 @@ jobs:
           db = sqlite3.connect(":memory:")
           db.execute("CREATE TABLE clients_table (id INTEGER PRIMARY KEY, name TEXT NOT NULL, private_key TEXT NOT NULL)")
           db.execute("INSERT INTO clients_table (id, name, private_key) VALUES (1, 'existing-client', 'existing-private-key')")
-          db.executescript(Path("patches/wg-easy-v15.5.0/../../patches/wg-easy-v15.5.0/0001-device-held-key-provisioning.patch").read_text()[:0] or Path("upstream-wg-easy/src/server/database/migrations/0010_device_held_keys.sql").read_text())
+          db.executescript(Path("upstream-wg-easy/src/server/database/migrations/0010_device_held_keys.sql").read_text())
           existing = db.execute("SELECT name, private_key, key_mode FROM clients_table WHERE id = 1").fetchone()
           assert existing == ("existing-client", "existing-private-key", "server"), existing
           db.execute("INSERT INTO clients_table (id, name, private_key, key_mode) VALUES (2, 'device-client', '', 'device')")
