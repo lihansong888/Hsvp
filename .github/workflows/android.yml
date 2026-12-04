@@ -29,6 +29,8 @@ jobs:
       - name: Validate PHP backend syntax
         run: |
           find backend -name '*.php' -print0 | xargs -0 -n1 php -l
+      - name: Test device approval state transitions
+        run: php backend/tests/approval_state_test.php
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
