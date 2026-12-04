@@ -24,6 +24,7 @@ function admin_db(): PDO {
         status TEXT NOT NULL DEFAULT "pending", config_json TEXT,
         created_at TEXT NOT NULL, updated_at TEXT NOT NULL
     )');
+    $pdo->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_devices_public_key ON devices(public_key)');
     return $pdo;
 }
 
