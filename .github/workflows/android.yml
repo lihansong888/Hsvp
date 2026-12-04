@@ -6,6 +6,11 @@ on:
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      api_base_url:
+        description: "HTTPS base URL ending in /api/v1 for the private-network management service"
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -33,7 +38,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
       - name: Build debug APK
-        run: gradle :app:assembleDebug
+        run: gradle :app:assembleDebug -PhsvpApiBaseUrl="${{ inputs.api_base_url || secrets.HSVP_API_BASE_URL || '' }}"
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
         with:
