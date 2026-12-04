@@ -72,7 +72,7 @@ function one_line(string $v, int $max=512): bool {
 function wireguard_key(string $v): bool {
     if (!preg_match('/^[A-Za-z0-9+\\/]{43}=$/', $v)) return false;
     $decoded = base64_decode($v, true);
-    return $decoded !== false && strlen($decoded) === 32 && trim($decoded, "\\0") !== '';
+    return $decoded !== false && strlen($decoded) === 32 && $decoded !== str_repeat(chr(0), 32);
 }
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
