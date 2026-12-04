@@ -1,109 +1,247 @@
 package com.hansong.hsvp
 
 import android.app.Activity
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.VpnService
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
 import com.wireguard.config.Config
 import java.io.ByteArrayInputStream
+import java.util.Locale
 
+/**
+ * Simple, non-technical client UI for authorized access to a privately owned network.
+ * Device provisioning is still manual until the management backend is implemented.
+ */
 class MainActivity : Activity(), Tunnel {
     private lateinit var backend: GoBackend
     private lateinit var statusText: TextView
-    private lateinit var configText: TextView
+    private lateinit var detailText: TextView
     private lateinit var connectButton: Button
+    private lateinit var identityText: TextView
     private var tunnelConfig: Config? = null
-    private var configName: String = "未导入配置"
+    private var configName: String = "尚未完成设备配置"
     private var connected = false
+    private var connectedAtMs: Long = 0L
+    private var showingSettings = false
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val durationUpdater = object : Runnable {
+        override fun run() {
+            if (connected && !showingSettings) updateConnectionDetails()
+            handler.postDelayed(this, 1000L)
+        }
+    }
 
     companion object {
         private const val REQUEST_IMPORT_CONFIG = 4101
         private const val REQUEST_VPN_PERMISSION = 4102
         private const val CONFIG_FILE = "private-network.conf"
+        private const val COLOR_PRIMARY = 0xFF176B45.toInt()
+        private const val COLOR_TEXT = 0xFF17211B.toInt()
+        private const val COLOR_MUTED = 0xFF68756D.toInt()
+        private const val COLOR_SURFACE = 0xFFF3F6F4.toInt()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         backend = GoBackend(this)
         loadSavedConfig()
-        render()
+        renderHome()
+        handler.post(durationUpdater)
     }
 
-    private fun render() {
-        val content = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-            setPadding(32, 40, 32, 36)
+    override fun onDestroy() {
+        handler.removeCallbacks(durationUpdater)
+        super.onDestroy()
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun roundedBackground(color: Int, radiusDp: Int = 18): GradientDrawable =
+        GradientDrawable().apply {
+            setColor(color)
+            cornerRadius = dp(radiusDp).toFloat()
         }
 
-        val title = TextView(this).apply {
-            text = "HS飞速"
-            textSize = 30f
-            gravity = Gravity.CENTER
-        }
-        val subtitle = TextView(this).apply {
-            text = "安全连接到已授权的私人网络"
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setPadding(0, 10, 0, 22)
-        }
-        statusText = TextView(this).apply {
-            textSize = 17f
-            gravity = Gravity.CENTER
-            setPadding(0, 12, 0, 12)
-        }
-        configText = TextView(this).apply {
-            textSize = 14f
-            gravity = Gravity.CENTER
-            setPadding(0, 8, 0, 16)
+    private fun text(
+        value: String,
+        size: Float,
+        color: Int = COLOR_TEXT,
+        bold: Boolean = false
+    ): TextView = TextView(this).apply {
+        text = value
+        textSize = size
+        setTextColor(color)
+        if (bold) setTypeface(typeface, Typeface.BOLD)
+    }
+
+    private fun addGap(parent: LinearLayout, heightDp: Int) {
+        parent.addView(View(this), LinearLayout.LayoutParams(1, dp(heightDp)))
+    }
+
+    private fun makeButton(label: String, primary: Boolean, action: () -> Unit): Button =
+        Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 16f
+            setTextColor(if (primary) Color.WHITE else COLOR_PRIMARY)
+            background = roundedBackground(
+                if (primary) COLOR_PRIMARY else 0xFFE7F0EA.toInt(),
+                14
+            )
+            setPadding(dp(18), dp(12), dp(18), dp(12))
+            setOnClickListener { action() }
         }
 
-        val identity = DeviceKeyStore(this).getOrCreate()
-        val deviceText = TextView(this).apply {
-            text = "本机设备编号：${identity.fingerprint}\n\n设备公钥（提交给管理员登记）：\n${identity.publicKey}"
-            textSize = 12f
-            gravity = Gravity.CENTER
-            setPadding(4, 8, 4, 18)
-        }
-        val importButton = Button(this).apply {
-            text = "导入管理员签发的配置"
-            setOnClickListener { chooseConfig() }
-        }
-        connectButton = Button(this).apply {
-            setOnClickListener { toggleConnection() }
-        }
-        val note = TextView(this).apply {
-            text = "设备私钥由本机生成，并使用 Android Keystore 加密保存；不会显示或上传。每台设备请使用独立配置。"
-            textSize = 12f
-            gravity = Gravity.CENTER
-            setPadding(0, 20, 0, 0)
-        }
+    private fun basePage(): LinearLayout = LinearLayout(this).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(22), dp(28), dp(22), dp(28))
+        setBackgroundColor(Color.WHITE)
+    }
 
-        content.addView(title)
-        content.addView(subtitle)
-        content.addView(statusText)
-        content.addView(configText)
-        content.addView(deviceText)
-        content.addView(importButton)
-        content.addView(connectButton)
-        content.addView(note)
-
+    private fun setPage(page: LinearLayout) {
         setContentView(ScrollView(this).apply {
             isFillViewport = true
-            addView(content, ViewGroup.LayoutParams(
+            addView(page, ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
             ))
         })
+    }
+
+    private fun renderHome() {
+        showingSettings = false
+        val page = basePage()
+
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val brand = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        brand.addView(text("HS飞速", 27f, COLOR_TEXT, true))
+        brand.addView(text("私人网络安全连接", 13f, COLOR_MUTED))
+        header.addView(brand, LinearLayout.LayoutParams(0, -2, 1f))
+        header.addView(makeButton("设置", false) { renderSettings() })
+        page.addView(header)
+
+        addGap(page, 30)
+        val statusCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            background = roundedBackground(COLOR_SURFACE, 24)
+            setPadding(dp(20), dp(26), dp(20), dp(24))
+        }
+        statusCard.addView(text("连接状态", 14f, COLOR_MUTED))
+        addGap(statusCard, 10)
+        statusText = text(if (connected) "已连接" else "尚未连接", 28f,
+            if (connected) COLOR_PRIMARY else COLOR_TEXT, true).apply {
+            gravity = Gravity.CENTER
+        }
+        statusCard.addView(statusText)
+        addGap(statusCard, 22)
+        connectButton = makeButton(
+            if (connected) "断开连接" else "连接",
+            true
+        ) { toggleConnection() }.apply {
+            textSize = 18f
+            minHeight = dp(58)
+            isEnabled = tunnelConfig != null || connected
+            alpha = if (isEnabled) 1f else 0.55f
+        }
+        statusCard.addView(connectButton, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
+        ))
+        addGap(statusCard, 12)
+        statusCard.addView(text(
+            if (tunnelConfig == null) "设备尚未完成配置，请联系网络管理员"
+            else "点击按钮即可连接或断开",
+            12f, COLOR_MUTED
+        ).apply { gravity = Gravity.CENTER })
+        page.addView(statusCard)
+
+        addGap(page, 22)
+        page.addView(text("设备信息", 17f, COLOR_TEXT, true))
+        addGap(page, 10)
+        val infoCard = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = roundedBackground(0xFFF8FAF8.toInt(), 18)
+            setPadding(dp(16), dp(15), dp(16), dp(15))
+        }
+        detailText = text("", 14f, COLOR_TEXT)
+        infoCard.addView(detailText)
+        page.addView(infoCard)
+
+        addGap(page, 24)
+        page.addView(text(
+            "本客户端用于连接本人拥有或明确获准访问的私人网络。",
+            12f, COLOR_MUTED
+        ).apply { gravity = Gravity.CENTER })
+        setPage(page)
         refreshUi()
+    }
+
+    private fun renderSettings() {
+        showingSettings = true
+        val page = basePage()
+        page.addView(text("设置", 27f, COLOR_TEXT, true))
+        addGap(page, 8)
+        page.addView(text("设备与连接配置", 14f, COLOR_MUTED))
+        addGap(page, 24)
+
+        page.addView(text("设备身份", 17f, COLOR_TEXT, true))
+        addGap(page, 8)
+        val identity = DeviceKeyStore(this).getOrCreate()
+        identityText = text(
+            "设备编号：${identity.fingerprint}\n\n设备公钥：\n${identity.publicKey}",
+            12f, COLOR_MUTED
+        )
+        identityText.setPadding(dp(14), dp(14), dp(14), dp(14))
+        identityText.background = roundedBackground(COLOR_SURFACE, 14)
+        page.addView(identityText)
+        addGap(page, 8)
+        page.addView(makeButton("复制设备公钥", false) {
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("HS飞速设备公钥", identity.publicKey))
+            Toast.makeText(this, "设备公钥已复制", Toast.LENGTH_SHORT).show()
+        })
+
+        addGap(page, 24)
+        page.addView(text("设备配置", 17f, COLOR_TEXT, true))
+        addGap(page, 8)
+        page.addView(text(
+            if (tunnelConfig == null) "当前尚未配置。现阶段请导入管理员为本设备单独签发的配置；后台自动授权功能将在后续版本接入。"
+            else "当前设备配置已就绪：$configName",
+            13f, COLOR_MUTED
+        ))
+        addGap(page, 12)
+        page.addView(makeButton("导入管理员签发的配置", false) { chooseConfig() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+
+        addGap(page, 28)
+        page.addView(text("关于 HS飞速", 17f, COLOR_TEXT, true))
+        addGap(page, 8)
+        page.addView(text("版本 0.1.0\n用于安全访问本人拥有或明确获准访问的私人网络。", 13f, COLOR_MUTED))
+        addGap(page, 24)
+        page.addView(makeButton("返回首页", true) { renderHome() },
+            LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        setPage(page)
     }
 
     private fun chooseConfig() {
@@ -126,10 +264,11 @@ class MainActivity : Activity(), Tunnel {
                 if (connected) disconnect()
                 openFileOutput(CONFIG_FILE, MODE_PRIVATE).use { it.write(bytes) }
                 tunnelConfig = parsed
-                configName = uri.lastPathSegment?.substringAfterLast('/') ?: "已导入配置"
-                refreshUi()
+                configName = "本设备专属配置"
+                Toast.makeText(this, "设备配置已保存", Toast.LENGTH_SHORT).show()
+                if (showingSettings) renderSettings() else renderHome()
             } catch (e: Exception) {
-                statusText.text = "配置导入失败：${e.message ?: "文件格式不正确"}"
+                Toast.makeText(this, "配置导入失败：${e.message ?: "文件格式不正确"}", Toast.LENGTH_LONG).show()
             }
         } else if (requestCode == REQUEST_VPN_PERMISSION && resultCode == RESULT_OK) {
             startTunnel()
@@ -140,7 +279,7 @@ class MainActivity : Activity(), Tunnel {
         try {
             val bytes = openFileInput(CONFIG_FILE).use { it.readBytes() }
             tunnelConfig = Config.parse(ByteArrayInputStream(bytes))
-            configName = "已保存的私人网络配置"
+            configName = "本设备专属配置"
         } catch (_: Exception) {
             tunnelConfig = null
         }
@@ -152,7 +291,8 @@ class MainActivity : Activity(), Tunnel {
             return
         }
         if (tunnelConfig == null) {
-            statusText.text = "请先导入管理员为本设备签发的配置"
+            Toast.makeText(this, "请先完成设备配置", Toast.LENGTH_SHORT).show()
+            renderSettings()
             return
         }
         try {
@@ -163,7 +303,7 @@ class MainActivity : Activity(), Tunnel {
                 startTunnel()
             }
         } catch (e: Exception) {
-            statusText.text = "无法申请 VPN 权限：${e.message ?: "未知错误"}"
+            Toast.makeText(this, "无法申请连接权限：${e.message ?: "未知错误"}", Toast.LENGTH_LONG).show()
         }
     }
 
@@ -174,13 +314,14 @@ class MainActivity : Activity(), Tunnel {
                 backend.setState(this, Tunnel.State.UP, config)
                 runOnUiThread {
                     connected = true
-                    refreshUi()
+                    if (connectedAtMs == 0L) connectedAtMs = System.currentTimeMillis()
+                    renderHome()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    statusText.text = "连接失败：${e.message ?: "请检查配置"}"
                     connected = false
-                    refreshUi()
+                    Toast.makeText(this, "连接失败：${e.message ?: "请检查设备配置"}", Toast.LENGTH_LONG).show()
+                    renderHome()
                 }
             }
         }.start()
@@ -195,7 +336,8 @@ class MainActivity : Activity(), Tunnel {
             }
             runOnUiThread {
                 connected = false
-                refreshUi()
+                connectedAtMs = 0L
+                renderHome()
             }
         }.start()
     }
@@ -203,9 +345,21 @@ class MainActivity : Activity(), Tunnel {
     private fun refreshUi() {
         if (!::statusText.isInitialized) return
         statusText.text = if (connected) "已连接" else "尚未连接"
-        configText.text = "配置：$configName"
-        connectButton.text = if (connected) "断开连接" else "连接私人网络"
+        statusText.setTextColor(if (connected) COLOR_PRIMARY else COLOR_TEXT)
+        connectButton.text = if (connected) "断开连接" else "连接"
         connectButton.isEnabled = tunnelConfig != null || connected
+        connectButton.alpha = if (connectButton.isEnabled) 1f else 0.55f
+        updateConnectionDetails()
+    }
+
+    private fun updateConnectionDetails() {
+        if (!::detailText.isInitialized) return
+        val identity = DeviceKeyStore(this).getOrCreate()
+        val duration = if (connected && connectedAtMs > 0L) {
+            val seconds = ((System.currentTimeMillis() - connectedAtMs) / 1000L).coerceAtLeast(0L)
+            String.format(Locale.getDefault(), "%02d:%02d:%02d", seconds / 3600, (seconds % 3600) / 60, seconds % 60)
+        } else "—"
+        detailText.text = "设备编号：${identity.fingerprint}\n连接节点：私人网络节点\n设备配置：${if (tunnelConfig != null) "已就绪" else "待配置"}\n连接时长：$duration"
     }
 
     override fun getName(): String = "hsvp-private-network"
@@ -213,7 +367,9 @@ class MainActivity : Activity(), Tunnel {
     override fun onStateChange(newState: Tunnel.State) {
         runOnUiThread {
             connected = newState == Tunnel.State.UP
-            refreshUi()
+            if (connected && connectedAtMs == 0L) connectedAtMs = System.currentTimeMillis()
+            if (!connected) connectedAtMs = 0L
+            if (!showingSettings && ::statusText.isInitialized) refreshUi()
         }
     }
 }
