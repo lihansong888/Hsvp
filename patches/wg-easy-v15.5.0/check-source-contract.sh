@@ -26,6 +26,7 @@ require src/server/api/provisioning/clients/index.post.ts "Database.clients.crea
 require src/server/api/provisioning/clients/index.post.ts "await WireGuard.saveConfig()"
 require 'src/server/api/provisioning/clients/[clientId].patch.ts' "Database.clients.toggle(clientId, enabled)"
 require src/server/utils/provisioningAuth.ts "timingSafeEqual"
+require src/server/utils/provisioningAuth.ts "expected.length < 32"
 require src/server/utils/config.ts "HSVP_PROVISIONING_TOKEN:"
 require src/server/utils/WireGuard.ts "client.keyMode === 'device'"
 require 'src/server/api/client/[clientId]/generateOneTimeLink.post.ts' "One-time configuration links are unavailable"
