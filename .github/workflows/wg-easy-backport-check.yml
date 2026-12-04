@@ -1,4 +1,4 @@
-name: wg-easy v15.5.0 backport source gate
+name: wg-easy v15.5.0 device-key backport validation
 
 on:
   push:
@@ -17,10 +17,10 @@ permissions:
   contents: read
 
 jobs:
-  source-contract:
+  apply-and-build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout Hsvp audit scripts
+      - name: Checkout Hsvp patch and validation scripts
         uses: actions/checkout@v4
       - name: Checkout exact wg-easy release
         uses: actions/checkout@v4
@@ -29,5 +29,29 @@ jobs:
           ref: v15.5.0
           path: upstream-wg-easy
           fetch-depth: 1
-      - name: Verify audited source contracts
-        run: bash patches/wg-easy-v15.5.0/check-source-contract.sh upstream-wg-easy
+      - name: Apply the Hsvp device-held-key patch
+        run: |
+          PATCH="$GITHUB_WORKSPACE/patches/wg-easy-v15.5.0/0001-device-held-key-provisioning.patch"
+          git -C upstream-wg-easy apply --check "$PATCH"
+          git -C upstream-wg-easy apply "$PATCH"
+          install -D -m 0644 \
+            "$GITHUB_WORKSPACE/patches/wg-easy-v15.5.0/extra-files/0010_snapshot.json" \
+            upstream-wg-easy/src/server/database/migrations/meta/0010_snapshot.json
+      - name: Verify patched source contracts
+        run: bash patches/wg-easy-v15.5.0/check-source-contract.sh upstream-wg-easy/src
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: upstream-wg-easy/.node-version
+          cache: pnpm
+          cache-dependency-path: upstream-wg-easy/src/pnpm-lock.yaml
+      - name: Enable pnpm
+        run: corepack enable
+      - name: Install upstream dependencies
+        working-directory: upstream-wg-easy/src
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck, lint, format, build, and unit tests
+        working-directory: upstream-wg-easy/src
+        run: |
+          pnpm check:all
+          pnpm test:unit
