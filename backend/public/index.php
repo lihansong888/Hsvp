@@ -141,15 +141,18 @@ if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/approve$#
     $allowed = $in['allowed_ips'] ?? [];
     $dns = $in['dns_servers'] ?? [];
     $keepalive = (int)($in['persistent_keepalive'] ?? 25);
+    $preSharedKey = trim((string)($in['pre_shared_key'] ?? ''));
     if (!one_line($address,128) || !one_line($serverKey,128) || !one_line($endpoint,255)
         || !str_contains($endpoint, ':') || !is_array($allowed) || count($allowed)<1
-        || !is_array($dns) || $keepalive<0 || $keepalive>65535) {
+        || !is_array($dns) || $keepalive<0 || $keepalive>65535
+        || ($preSharedKey !== '' && !preg_match('/^[A-Za-z0-9+\\/]{43}=$/', $preSharedKey))) {
         reply(422,['error'=>'invalid_provisioning_data']);
     }
     foreach (array_merge($allowed,$dns) as $v) if (!is_string($v) || !one_line($v,128)) reply(422,['error'=>'invalid_network_value']);
     $config = ['device_id'=>$m[1], 'config_version'=>1,
         'interface'=>['address'=>$address,'dns'=>array_values($dns)],
-        'peer'=>['public_key'=>$serverKey,'endpoint'=>$endpoint,'allowed_ips'=>array_values($allowed),'persistent_keepalive'=>$keepalive]];
+        'peer'=>['public_key'=>$serverKey,'preshared_key'=>$preSharedKey !== '' ? $preSharedKey : null,
+            'endpoint'=>$endpoint,'allowed_ips'=>array_values($allowed),'persistent_keepalive'=>$keepalive]];
     $q = $pdo->prepare('UPDATE devices SET status="approved", config_json=?, updated_at=? WHERE id=? AND status="pending"');
     $q->execute([json_encode($config,JSON_UNESCAPED_SLASHES),gmdate('c'),$m[1]]);
     if ($q->rowCount() !== 1) reply(409,['error'=>'device_not_pending']);
