@@ -1,0 +1,386 @@
+diff --git a/src/server/database/repositories/client/schema.ts b/src/server/database/repositories/client/schema.ts
+--- a/src/server/database/repositories/client/schema.ts
++++ b/src/server/database/repositories/client/schema.ts
+@@
+     privateKey: text('private_key').notNull(),
++    keyMode: text('key_mode').$type<'server' | 'device'>().default('server').notNull(),
+     publicKey: text('public_key').notNull(),
+diff --git a/src/server/database/repositories/client/types.ts b/src/server/database/repositories/client/types.ts
+--- a/src/server/database/repositories/client/types.ts
++++ b/src/server/database/repositories/client/types.ts
+@@
+ export const ClientCreateSchema = z.object({
+   name: name,
+   expiresAt: expiresAt,
+ });
+ 
+ export type ClientCreateType = z.infer<typeof ClientCreateSchema>;
++
++export const DeviceHeldClientCreateSchema = z.object({
++  name: name,
++  publicKey: z
++    .string()
++    .regex(/^[A-Za-z0-9+/]{43}=$/)
++    .refine((value) => {
++      const bytes = Buffer.from(value, 'base64');
++      return bytes.length === 32 && bytes.some((byte) => byte !== 0);
++    }, 'Invalid WireGuard public key'),
++});
++
++export type DeviceHeldClientCreateType = z.infer<
++  typeof DeviceHeldClientCreateSchema
++>;
+ 
+ const filter = z.string().pipe(safeStringRefine);
+diff --git a/src/server/database/repositories/client/service.ts b/src/server/database/repositories/client/service.ts
+--- a/src/server/database/repositories/client/service.ts
++++ b/src/server/database/repositories/client/service.ts
+@@
+   ClientCreateFromExistingType,
+   ClientCreateType,
++  DeviceHeldClientCreateType,
+   ClientQueryType,
+   UpdateClientType,
+ } from './types';
+@@
+-  toggle(id: ID, enabled: boolean) {
++  async createDeviceHeldKey({ name, publicKey }: DeviceHeldClientCreateType) {
++    const preSharedKey = await wg.generatePreSharedKey();
++
++    return this.#db.transaction(async (tx) => {
++      const clients = await tx.query.client.findMany().execute();
++      if (clients.some((existing) => existing.publicKey === publicKey)) {
++        throw new Error('WireGuard public key is already registered');
++      }
++
++      const clientInterface = await tx.query.wgInterface
++        .findFirst({
++          where: eq(wgInterface.name, WG_ENV.WG_INTERFACE),
++        })
++        .execute();
++      if (!clientInterface) {
++        throw new Error('WireGuard interface not found');
++      }
++
++      const clientConfig = await tx.query.userConfig
++        .findFirst({
++          where: eq(userConfig.id, clientInterface.name),
++        })
++        .execute();
++      if (!clientConfig) {
++        throw new Error('WireGuard interface configuration not found');
++      }
++
++      const ipv4Address = nextIP(
++        4,
++        parseCidr(clientInterface.ipv4Cidr),
++        clients
++      );
++      const ipv6Address = nextIP(
++        6,
++        parseCidr(clientInterface.ipv6Cidr),
++        clients
++      );
++
++      return tx
++        .insert(client)
++        .values({
++          name,
++          userId: 1,
++          interfaceId: WG_ENV.WG_INTERFACE,
++          expiresAt: null,
++          privateKey: '',
++          keyMode: 'device',
++          publicKey,
++          preSharedKey,
++          ipv4Address,
++          ipv6Address,
++          mtu: clientConfig.defaultMtu,
++          jC: clientConfig.defaultJC,
++          jMin: clientConfig.defaultJMin,
++          jMax: clientConfig.defaultJMax,
++          i1: clientConfig.defaultI1,
++          i2: clientConfig.defaultI2,
++          i3: clientConfig.defaultI3,
++          i4: clientConfig.defaultI4,
++          i5: clientConfig.defaultI5,
++          allowedIps: clientConfig.defaultAllowedIps,
++          dns: clientConfig.defaultDns,
++          persistentKeepalive: clientConfig.defaultPersistentKeepalive,
++          serverAllowedIps: [],
++          enabled: true,
++        })
++        .returning({ clientId: client.id })
++        .execute();
++    });
++  }
++
++  toggle(id: ID, enabled: boolean) {
+     return this.#statements.toggle.execute({ id, enabled });
+   }
+diff --git a/src/server/utils/config.ts b/src/server/utils/config.ts
+--- a/src/server/utils/config.ts
++++ b/src/server/utils/config.ts
+@@
+   DISABLE_PASSWORD_AUTH: process.env.DISABLE_PASSWORD_AUTH === 'true',
++  /** Dedicated token for the owner's private device-provisioning bridge */
++  HSVP_PROVISIONING_TOKEN: process.env.HSVP_PROVISIONING_TOKEN ?? '',
+   /** Proxies allowed to provide forwarded request information */
+   TRUSTED_PROXIES: parseTrustedProxies(process.env.TRUSTED_PROXIES),
+ };
+diff --git a/src/server/utils/provisioningAuth.ts b/src/server/utils/provisioningAuth.ts
+new file mode 100644
+--- /dev/null
++++ b/src/server/utils/provisioningAuth.ts
+@@
++import { timingSafeEqual } from 'node:crypto';
++import {
++  createError,
++  defineEventHandler,
++  getHeader,
++  type H3Event,
++} from 'h3';
++
++import { WG_ENV } from '#server/utils/config';
++
++/**
++ * A narrow machine-to-machine boundary for the owner's PHP provisioning
++ * backend. This token is never shipped to Android and is not a wg-easy
++ * administrator credential.
++ */
++export const defineProvisioningEventHandler = (
++  handler: (event: H3Event) => unknown | Promise<unknown>
++) =>
++  defineEventHandler(async (event) => {
++    const expected = WG_ENV.HSVP_PROVISIONING_TOKEN;
++    if (!expected) {
++      throw createError({
++        statusCode: 404,
++        statusMessage: 'Provisioning endpoint is disabled',
++      });
++    }
++
++    const authorization = getHeader(event, 'authorization') ?? '';
++    const supplied = /^Bearer\s+([A-Za-z0-9._~-]+)$/i.exec(authorization)?.[1];
++    if (!supplied) {
++      throw createError({
++        statusCode: 401,
++        statusMessage: 'Unauthorized',
++      });
++    }
++
++    const expectedBytes = Buffer.from(expected, 'utf8');
++    const suppliedBytes = Buffer.from(supplied, 'utf8');
++    if (
++      expectedBytes.length !== suppliedBytes.length ||
++      !timingSafeEqual(expectedBytes, suppliedBytes)
++    ) {
++      throw createError({
++        statusCode: 401,
++        statusMessage: 'Unauthorized',
++      });
++    }
++
++    return handler(event);
++  });
+diff --git a/src/server/api/provisioning/clients/index.post.ts b/src/server/api/provisioning/clients/index.post.ts
+new file mode 100644
+--- /dev/null
++++ b/src/server/api/provisioning/clients/index.post.ts
+@@
++import { createError, readValidatedBody } from 'h3';
++
++import Database from '#server/utils/Database';
++import WireGuard from '#server/utils/WireGuard';
++import { WG_ENV } from '#server/utils/config';
++import { formatEndpoint } from '#server/utils/endpoint';
++import { defineProvisioningEventHandler } from '#server/utils/provisioningAuth';
++import { validateZod } from '#server/utils/types';
++import { DeviceHeldClientCreateSchema } from '#db/repositories/client/types';
++
++export default defineProvisioningEventHandler(async (event) => {
++  const input = await readValidatedBody(
++    event,
++    validateZod(DeviceHeldClientCreateSchema, event)
++  );
++  const [created] = await Database.clients.createDeviceHeldKey(input);
++  if (!created) {
++    throw createError({
++      statusCode: 500,
++      statusMessage: 'Device peer creation failed',
++    });
++  }
++
++  const clientId = created.clientId;
++  try {
++    await WireGuard.saveConfig();
++
++    const client = await Database.clients.get(clientId);
++    if (!client || client.keyMode !== 'device') {
++      throw new Error('Created device peer could not be reloaded');
++    }
++    const [wgInterface, userConfig] = await Promise.all([
++      Database.interfaces.get(),
++      Database.userConfigs.get(),
++    ]);
++    const address =
++      client.ipv4Address + '/32' +
++      (WG_ENV.DISABLE_IPV6 ? '' : ', ' + client.ipv6Address + '/128');
++
++    return {
++      ok: true,
++      client_id: clientId,
++      interface: {
++        address,
++        dns: client.dns ?? userConfig.defaultDns,
++      },
++      peer: {
++        public_key: wgInterface.publicKey,
++        preshared_key: client.preSharedKey,
++        endpoint: formatEndpoint(userConfig.host, userConfig.port),
++        allowed_ips: client.allowedIps ?? userConfig.defaultAllowedIps,
++        persistent_keepalive: client.persistentKeepalive,
++      },
++    };
++  } catch (error) {
++    await Database.oneTimeLinks.delete(clientId).catch(() => undefined);
++    await Database.clients.delete(clientId);
++    await WireGuard.saveConfig().catch((rollbackError) => {
++      console.error(
++        'Failed to restore WireGuard configuration after provisioning rollback:',
++        rollbackError
++      );
++    });
++    console.error('Device peer provisioning failed:', error);
++    throw createError({
++      statusCode: 503,
++      statusMessage: 'Device provisioning failed; peer creation was rolled back',
++    });
++  }
++});
+diff --git a/src/server/api/provisioning/clients/[clientId].patch.ts b/src/server/api/provisioning/clients/[clientId].patch.ts
+new file mode 100644
+--- /dev/null
++++ b/src/server/api/provisioning/clients/[clientId].patch.ts
+@@
++import { createError, getValidatedRouterParams, readValidatedBody } from 'h3';
++import z from 'zod';
++
++import Database from '#server/utils/Database';
++import WireGuard from '#server/utils/WireGuard';
++import { defineProvisioningEventHandler } from '#server/utils/provisioningAuth';
++import { validateZod } from '#server/utils/types';
++import { ClientGetSchema } from '#db/repositories/client/types';
++
++const DeviceEnabledSchema = z.object({
++  enabled: z.boolean(),
++});
++
++export default defineProvisioningEventHandler(async (event) => {
++  const { clientId } = await getValidatedRouterParams(
++    event,
++    validateZod(ClientGetSchema, event)
++  );
++  const { enabled } = await readValidatedBody(
++    event,
++    validateZod(DeviceEnabledSchema, event)
++  );
++  const client = await Database.clients.get(clientId);
++
++  if (!client || client.keyMode !== 'device') {
++    throw createError({
++      statusCode: 404,
++      statusMessage: 'Device peer not found',
++    });
++  }
++  if (client.enabled === enabled) {
++    return { ok: true, client_id: clientId, enabled };
++  }
++
++  await Database.clients.toggle(clientId, enabled);
++  try {
++    await WireGuard.saveConfig();
++  } catch (error) {
++    await Database.clients.toggle(clientId, client.enabled);
++    await WireGuard.saveConfig().catch((rollbackError) => {
++      console.error(
++        'Failed to restore WireGuard configuration after device toggle rollback:',
++        rollbackError
++      );
++    });
++    console.error('Device peer state change failed:', error);
++    throw createError({
++      statusCode: 503,
++      statusMessage: 'Device peer state change failed and was rolled back',
++    });
++  }
++
++  return { ok: true, client_id: clientId, enabled };
++});
+diff --git a/src/server/utils/WireGuard.ts b/src/server/utils/WireGuard.ts
+--- a/src/server/utils/WireGuard.ts
++++ b/src/server/utils/WireGuard.ts
+@@
+ import fs from 'node:fs/promises';
++import { createError } from 'h3';
+ 
+ import { createDebug } from 'obug';
+@@
+     if (!client) {
+       throw new Error('Client not found');
+     }
++    if (client.keyMode === 'device') {
++      throw createError({
++        statusCode: 409,
++        statusMessage:
++          'This client keeps its private key on the device; a server-generated configuration is unavailable',
++      });
++    }
+ 
+     return wg.generateClientConfig(wgInterface, userConfig, client, {
+diff --git a/src/server/api/client/[clientId]/generateOneTimeLink.post.ts b/src/server/api/client/[clientId]/generateOneTimeLink.post.ts
+--- a/src/server/api/client/[clientId]/generateOneTimeLink.post.ts
++++ b/src/server/api/client/[clientId]/generateOneTimeLink.post.ts
+@@
+-import { getValidatedRouterParams } from 'h3';
++import { createError, getValidatedRouterParams } from 'h3';
+@@
+     const client = await Database.clients.get(clientId);
+     checkPermissions(client);
+ 
++    if (client?.keyMode === 'device') {
++      throw createError({
++        statusCode: 409,
++        statusMessage:
++          'One-time configuration links are unavailable for device-held-key clients',
++      });
++    }
++
+     await Database.oneTimeLinks.generate(clientId);
+diff --git a/src/server/database/migrations/0010_device_held_keys.sql b/src/server/database/migrations/0010_device_held_keys.sql
+new file mode 100644
+--- /dev/null
++++ b/src/server/database/migrations/0010_device_held_keys.sql
+@@
++ALTER TABLE clients_table
++ADD COLUMN key_mode TEXT NOT NULL DEFAULT 'server';
+diff --git a/src/server/database/migrations/meta/_journal.json b/src/server/database/migrations/meta/_journal.json
+--- a/src/server/database/migrations/meta/_journal.json
++++ b/src/server/database/migrations/meta/_journal.json
+@@
+     {
+       "idx": 9,
+       "version": "6",
+       "when": 1790082534310,
+       "tag": "0009_dusty_prodigy",
+       "breakpoints": true
++    },
++    {
++      "idx": 10,
++      "version": "6",
++      "when": 1796500000000,
++      "tag": "0010_device_held_keys",
++      "breakpoints": true
+     }
+   ]
+ }
