@@ -186,7 +186,7 @@ label{display:block;font-weight:600;margin-top:8px}.actions{display:flex;gap:8px
 <?php if($error!==''): ?><p style="color:#b42318"><?=h($error)?></p><?php endif; ?>
 <?php if(!$devices): ?><div class="card">当前没有设备记录。</div><?php endif; ?>
 <?php foreach($devices as $d): ?><section class="card">
-<div class="grid"><div><strong><?=h($d['display_name'])?></strong><p class="muted"><?=h($d['status'])?> · <?=h($d['created_at'])?></p><p>设备指纹：<b><?=h($d['fingerprint'])?></b></p><p class="key">设备公钥：<?=h($d['public_key'])?></p></div>
+<div class="grid"><div><strong><?=h($d['display_name'])?></strong><p class="muted"><?=h($d['status'])?> · <?=h($d['created_at'])?></p><p>密钥指纹：<b><?=h($d['fingerprint'])?></b></p><p class="key">设备公钥：<?=h($d['public_key'])?></p></div>
 <div><p>设备 ID</p><p class="key"><?=h($d['id'])?></p><p>平台：<?=h($d['platform'])?></p></div></div>
 <?php if($d['status']==='pending'): ?>
 <form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><button type="submit" name="action" value="approve">批准并自动创建连接</button></form>
