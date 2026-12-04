@@ -40,11 +40,14 @@ Approval JSON:
   "interface_address": "10.66.0.10/32",
   "dns_servers": [],
   "server_public_key": "SERVER_WIREGUARD_PUBLIC_KEY",
+  "pre_shared_key": "OPTIONAL_44_CHARACTER_WIREGUARD_PSK",
   "endpoint": "your-owned-server.example:51820",
   "allowed_ips": ["10.66.0.0/24"],
   "persistent_keepalive": 25
 }
 ```
+
+`pre_shared_key` is optional. When supplied, it must be a standard 32-byte WireGuard PSK encoded as 44-character Base64. It is stored with the device provisioning data and returned only through that device's authenticated configuration endpoint. The Android app adds it to the peer configuration; the device private key remains local and is never uploaded.
 
 The `allowed_ips` value must be limited to private-network ranges that the administrator explicitly intends to expose. Do not use this API to grant general internet routing.
 
