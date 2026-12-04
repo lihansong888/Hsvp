@@ -158,7 +158,7 @@ if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/approve$#
 
     // Atomically reserve this approval so concurrent admin requests cannot
     // disable a peer that another request has just approved.
-    $reserve = $pdo->prepare('UPDATE devices SET status = "provisioning", updated_at = ? WHERE id = ? AND status = "provisioning"');
+    $reserve = $pdo->prepare('UPDATE devices SET status = "provisioning", updated_at = ? WHERE id = ? AND status = "pending"');
     $reserve->execute([gmdate('c'), $device['id']]);
     if ($reserve->rowCount() !== 1) reply(409, ['error'=>'device_approval_in_progress']);
 
@@ -177,7 +177,7 @@ if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/approve$#
         );
         $update = $pdo->prepare('UPDATE devices
             SET status = "approved", config_json = ?, wg_client_id = ?, updated_at = ?
-            WHERE id = ? AND status = "pending"');
+            WHERE id = ? AND status = "provisioning"');
         $update->execute([
             $encoded,
             $provisioned['wg_client_id'],
