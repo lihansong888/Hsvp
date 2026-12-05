@@ -156,20 +156,20 @@ jobs:
             docker rm -f hsvp-wg-easy-it >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
-          docker run -d --name hsvp-wg-easy-it \\
-            --cap-add NET_ADMIN --cap-add SYS_MODULE \\
-            --device /dev/net/tun \\
-            --sysctl net.ipv4.ip_forward=1 \\
-            --sysctl net.ipv4.conf.all.src_valid_mark=1 \\
-            -p 127.0.0.1:51821:51821/tcp \\
-            -v "$DATA_DIR:/etc/wireguard" \\
-            -e INSECURE=true \\
-            -e INIT_ENABLED=true \\
-            -e INIT_USERNAME=hsvp-ci \\
-            -e INIT_PASSWORD="$PASSWORD" \\
-            -e INIT_HOST=127.0.0.1 \\
-            -e INIT_PORT=51820 \\
-            -e HSVP_PROVISIONING_TOKEN="$TOKEN" \\
+          docker run -d --name hsvp-wg-easy-it \
+            --cap-add NET_ADMIN --cap-add SYS_MODULE \
+            --device /dev/net/tun \
+            --sysctl net.ipv4.ip_forward=1 \
+            --sysctl net.ipv4.conf.all.src_valid_mark=1 \
+            -p 127.0.0.1:51821:51821/tcp \
+            -v "$DATA_DIR:/etc/wireguard" \
+            -e INSECURE=true \
+            -e INIT_ENABLED=true \
+            -e INIT_USERNAME=hsvp-ci \
+            -e INIT_PASSWORD="$PASSWORD" \
+            -e INIT_HOST=127.0.0.1 \
+            -e INIT_PORT=51820 \
+            -e HSVP_PROVISIONING_TOKEN="$TOKEN" \
             hsvp/wg-easy:v15.5.0-device-key
           ready=0
           for attempt in $(seq 1 90); do
@@ -190,28 +190,28 @@ jobs:
           PRIVATE_KEY="$(wg genkey)"
           PUBLIC_KEY="$(printf '%s' "$PRIVATE_KEY" | wg pubkey)"
           REQUEST="$(jq -n --arg name 'hsvp-ci-device' --arg publicKey "$PUBLIC_KEY" '{name:$name,publicKey:$publicKey}')"
-          RESPONSE="$(curl -fsS -X POST http://127.0.0.1:51821/api/provisioning/clients \\
-            -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \\
+          RESPONSE="$(curl -fsS -X POST http://127.0.0.1:51821/api/provisioning/clients \
+            -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
             --data "$REQUEST")"
           CLIENT_ID="$(printf '%s' "$RESPONSE" | jq -r '.client_id')"
           test "$CLIENT_ID" != "null" && test -n "$CLIENT_ID"
           printf '%s' "$RESPONSE" | jq -e '.interface.address and (.interface.dns|type=="array") and .peer.public_key and .peer.preshared_key and .peer.endpoint and (.peer.allowed_ips|type=="array")' >/dev/null
           docker exec hsvp-wg-easy-it wg show wg0 peers | grep -Fx "$PUBLIC_KEY"
           # A retry with the same device public key must reuse the same peer.
-          RETRY="$(curl -fsS -X POST http://127.0.0.1:51821/api/provisioning/clients \\
-            -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \\
+          RETRY="$(curl -fsS -X POST http://127.0.0.1:51821/api/provisioning/clients \
+            -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
             --data "$REQUEST")"
           test "$(printf '%s' "$RETRY" | jq -r '.client_id')" = "$CLIENT_ID"
           # Disable and re-enable through the machine API; verify the live peer set.
-          curl -fsS -X PATCH "http://127.0.0.1:51821/api/provisioning/clients/$CLIENT_ID" \\
-            -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \\
+          curl -fsS -X PATCH "http://127.0.0.1:51821/api/provisioning/clients/$CLIENT_ID" \
+            -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
             --data '{"enabled":false}' | jq -e '.enabled == false' >/dev/null
           if docker exec hsvp-wg-easy-it wg show wg0 peers | grep -Fxq "$PUBLIC_KEY"; then
             echo "Disabled device peer is still active in WireGuard"
             exit 1
           fi
-          curl -fsS -X PATCH "http://127.0.0.1:51821/api/provisioning/clients/$CLIENT_ID" \\
-            -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \\
+          curl -fsS -X PATCH "http://127.0.0.1:51821/api/provisioning/clients/$CLIENT_ID" \
+            -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
             --data '{"enabled":true}' | jq -e '.enabled == true' >/dev/null
           docker exec hsvp-wg-easy-it wg show wg0 peers | grep -Fx "$PUBLIC_KEY"
           echo "Isolated wg-easy provisioning, idempotent retry, disable, enable, and live WireGuard peer sync passed."
