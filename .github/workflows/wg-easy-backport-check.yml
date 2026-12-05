@@ -162,7 +162,7 @@ jobs:
           PHP_PID=""
           cleanup() {
             sudo ip link delete hsvp-ci0 >/dev/null 2>&1 || true
-            sudo rm -f /tmp/hsvp-ci-client.key /tmp/hsvp-ci-client.psk
+            sudo rm -f /etc/wireguard/hsvp-ci.conf
             if [ -n "$PHP_PID" ]; then kill "$PHP_PID" >/dev/null 2>&1 || true; fi
             docker logs hsvp-wg-easy-it 2>&1 || true
             docker rm -f hsvp-wg-easy-it >/dev/null 2>&1 || true
@@ -277,11 +277,13 @@ jobs:
           echo "Assigning test tunnel address: $CLIENT_ADDRESS"
           sudo ip address add "$CLIENT_ADDRESS" dev hsvp-ci0
           echo "Applying PHP-issued server key and PSK"
-          WG_CONFIG="$RUNNER_TEMP/hsvp-ci-client.conf"
-          printf '[Interface]\nPrivateKey = %s\n\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nEndpoint = %s\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 1\n' \
-            "$CLIENT1_PRIVATE_KEY" "$SERVER_PUBLIC_KEY" "$CLIENT_PSK" "$SERVER_ENDPOINT" > "$WG_CONFIG"
-          chmod 600 "$WG_CONFIG"
-          sudo wg setconf hsvp-ci0 "$WG_CONFIG"
+          sudo mkdir -p /etc/wireguard
+          {
+            printf '[Interface]\\nPrivateKey = %s\\n\\n[Peer]\\nPublicKey = %s\\nPresharedKey = %s\\nEndpoint = %s\\nAllowedIPs = 10.8.0.1/32\\nPersistentKeepalive = 1\\n' \
+              "$CLIENT1_PRIVATE_KEY" "$SERVER_PUBLIC_KEY" "$CLIENT_PSK" "$SERVER_ENDPOINT"
+          } | sudo tee /etc/wireguard/hsvp-ci.conf >/dev/null
+          sudo chmod 600 /etc/wireguard/hsvp-ci.conf
+          sudo wg setconf hsvp-ci0 /etc/wireguard/hsvp-ci.conf
           echo "Bringing test WireGuard interface up"
           sudo ip link set up dev hsvp-ci0
           handshake=0
