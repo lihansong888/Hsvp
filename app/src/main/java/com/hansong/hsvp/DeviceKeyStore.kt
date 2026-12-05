@@ -22,20 +22,31 @@ class DeviceKeyStore(private val context: android.content.Context) {
 
     fun getOrCreate(): Identity {
         val existing = prefs.getString("public_key", null)
-        if (existing != null) return Identity(existing, fingerprint(existing))
+        if (existing != null) {
+            if (prefs.getString("private_ciphertext", null).isNullOrBlank() ||
+                prefs.getString("private_iv", null).isNullOrBlank()) {
+                throw IllegalStateException("设备密钥数据不完整，请重新安装应用并重新登记设备")
+            }
+            return Identity(existing, fingerprint(existing))
+        }
 
         val pair = KeyPair()
         val privateBytes = pair.privateKey.toBase64().toByteArray(Charsets.UTF_8)
         val publicKey = pair.publicKey.toBase64()
         val encrypted = encrypt(privateBytes)
 
-        prefs.edit()
-            .putString("public_key", publicKey)
-            .putString("private_ciphertext", Base64.encodeToString(encrypted.first, Base64.NO_WRAP))
-            .putString("private_iv", Base64.encodeToString(encrypted.second, Base64.NO_WRAP))
-            .apply()
-
-        privateBytes.fill(0)
+        try {
+            val saved = prefs.edit()
+                .putString("public_key", publicKey)
+                .putString("private_ciphertext", Base64.encodeToString(encrypted.first, Base64.NO_WRAP))
+                .putString("private_iv", Base64.encodeToString(encrypted.second, Base64.NO_WRAP))
+                .commit()
+            if (!saved) throw IllegalStateException("设备密钥保存失败")
+        } finally {
+            privateBytes.fill(0)
+            encrypted.first.fill(0)
+            encrypted.second.fill(0)
+        }
         return Identity(publicKey, fingerprint(publicKey))
     }
 
