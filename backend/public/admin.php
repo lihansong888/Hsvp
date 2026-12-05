@@ -119,7 +119,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
     }
 }
 $statusFilter = (string)($_GET['status'] ?? 'pending');
-if (!in_array($statusFilter,['pending','approved','all'],true)) $statusFilter='pending';
+if (!in_array($statusFilter,['pending','approved','suspended','all'],true)) $statusFilter='pending';
 $sql='SELECT id,public_key,fingerprint,display_name,platform,status,created_at FROM devices';
 $args=[];
 if($statusFilter!=='all'){ $sql.=' WHERE status=?'; $args[]=$statusFilter; }
@@ -138,7 +138,7 @@ label{display:block;font-weight:600;margin-top:8px}.actions{display:flex;gap:8px
 @media(max-width:560px){header{padding:16px}.actions{flex-wrap:wrap}}
 </style><header><strong>HS飞速 · 设备管理</strong><form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><button name="logout" value="1" style="width:auto;background:#ffffff22">退出</button></form></header>
 <main><nav class="tabs">
-<?php foreach(['pending'=>'待审批','approved'=>'已授权','all'=>'全部设备'] as $key=>$label): ?>
+<?php foreach(['pending'=>'待审批','approved'=>'已授权','suspended'=>'已停用','all'=>'全部设备'] as $key=>$label): ?>
 <a href="?status=<?=h($key)?>"><?=h($label)?></a><?php endforeach; ?>
 </nav>
 <?php if($error!==''): ?><p style="color:#b42318"><?=h($error)?></p><?php endif; ?>
