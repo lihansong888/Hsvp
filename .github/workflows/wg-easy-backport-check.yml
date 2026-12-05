@@ -162,6 +162,7 @@ jobs:
           PHP_PID=""
           cleanup() {
             sudo ip link delete hsvp-ci0 >/dev/null 2>&1 || true
+            sudo rm -f /tmp/hsvp-ci-client.key /tmp/hsvp-ci-client.psk
             if [ -n "$PHP_PID" ]; then kill "$PHP_PID" >/dev/null 2>&1 || true; fi
             docker logs hsvp-wg-easy-it 2>&1 || true
             docker rm -f hsvp-wg-easy-it >/dev/null 2>&1 || true
@@ -271,24 +272,15 @@ jobs:
           CLIENT_PSK="$(printf '%s' "$CONFIG1" | jq -r '.peer.preshared_key')"
           CLIENT_ADDRESS="$(printf '%s' "$CONFIG1" | jq -r '.interface.address' | cut -d, -f1)"
           SERVER_ENDPOINT="$(printf '%s' "$CONFIG1" | jq -r '.peer.endpoint')"
-          printf '%s' "$CLIENT1_PRIVATE_KEY" > "$RUNNER_TEMP/hsvp-client.key"
-          printf '%s' "$CLIENT_PSK" > "$RUNNER_TEMP/hsvp-client.psk"
-          chmod 600 "$RUNNER_TEMP/hsvp-client.key" "$RUNNER_TEMP/hsvp-client.psk"
-          printf '%s' "$CLIENT1_PRIVATE_KEY" | sudo tee /tmp/hsvp-ci-client.key >/dev/null
-          printf '%s' "$CLIENT_PSK" | sudo tee /tmp/hsvp-ci-client.psk >/dev/null
-          sudo chmod 600 /tmp/hsvp-ci-client.key /tmp/hsvp-ci-client.psk
           echo "Creating host-side WireGuard test interface"
           sudo ip link add hsvp-ci0 type wireguard
           echo "Assigning test tunnel address: $CLIENT_ADDRESS"
           sudo ip address add "$CLIENT_ADDRESS" dev hsvp-ci0
           echo "Applying PHP-issued server key and PSK"
-          sudo wg set hsvp-ci0 \
-            private-key /tmp/hsvp-ci-client.key \
-            peer "$SERVER_PUBLIC_KEY" \
-            preshared-key /tmp/hsvp-ci-client.psk \
-            endpoint "$SERVER_ENDPOINT" \
-            allowed-ips 10.8.0.1/32 \
-            persistent-keepalive 1
+          {
+            printf '[Interface]\\nPrivateKey = %s\\n\\n[Peer]\\nPublicKey = %s\\nPresharedKey = %s\\nEndpoint = %s\\nAllowedIPs = 10.8.0.1/32\\nPersistentKeepalive = 1\\n' \
+              "$CLIENT1_PRIVATE_KEY" "$SERVER_PUBLIC_KEY" "$CLIENT_PSK" "$SERVER_ENDPOINT"
+          } | sudo wg setconf hsvp-ci0 /dev/stdin
           echo "Bringing test WireGuard interface up"
           sudo ip link set up dev hsvp-ci0
           handshake=0
