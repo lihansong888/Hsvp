@@ -43,6 +43,9 @@ try {
     $environment = array_merge(getenv(), [
         'HSVP_DB_PATH' => $dbPath,
         'HSVP_ADMIN_TOKEN' => $adminToken,
+        // Force the bridge to be unavailable so approval must fail closed.
+        'HSVP_WG_EASY_API_URL' => '',
+        'HSVP_WG_EASY_API_TOKEN' => '',
     ]);
     $server = proc_open($command, [
         0 => ['pipe', 'r'],
@@ -106,6 +109,29 @@ try {
     );
     if ($status !== 202 || ($configError['error'] ?? '') !== 'configuration_not_available') {
         throw new RuntimeException('Unapproved device unexpectedly received configuration');
+    }
+
+    // Approval must never be reported unless a real wg-easy peer was created.
+    // The bridge is deliberately unconfigured in this isolated test process.
+    [$status, $approvalError] = api_request(
+        $base,
+        'POST',
+        '/api/v1/admin/devices/' . $enrollment['device_id'] . '/approve',
+        [],
+        $adminToken
+    );
+    if ($status !== 502 || ($approvalError['error'] ?? '') !== 'wireguard_provisioning_failed') {
+        throw new RuntimeException('Approval did not fail closed when wg-easy provisioning was unavailable');
+    }
+    [$status, $afterFailedApproval] = api_request(
+        $base,
+        'GET',
+        '/api/v1/device-enrollments/' . $enrollment['device_id'],
+        null,
+        $enrollment['device_token']
+    );
+    if ($status !== 200 || ($afterFailedApproval['status'] ?? '') !== 'pending') {
+        throw new RuntimeException('Failed provisioning did not restore the device to pending');
     }
 
     // Admin suspension must be reflected by the device status endpoint and
