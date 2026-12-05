@@ -70,6 +70,15 @@ try {
     }
     if (!$ready) throw new RuntimeException('Local PHP API server did not start');
 
+    [$healthStatus, $health] = api_request($base, 'GET', '/hsvp/api/v1/health');
+    if ($healthStatus !== 200 || ($health['ok'] ?? false) !== true) {
+        throw new RuntimeException('Configured /hsvp API prefix did not serve the health endpoint');
+    }
+    [$legacyStatus] = api_request($base, 'GET', '/api/v1/health');
+    if ($legacyStatus !== 404) {
+        throw new RuntimeException('Default API prefix unexpectedly remained exposed when a custom prefix was configured');
+    }
+
     $publicKey = base64_encode(random_bytes(32));
     [$status, $enrollment] = api_request($base, 'POST', '/hsvp/api/v1/device-enrollments', [
         'public_key' => $publicKey,
