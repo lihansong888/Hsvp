@@ -307,10 +307,16 @@ class MainActivity : Activity() {
                             if (showingSettings) renderSettings() else renderHome()
                         }
                     }
-                    "pending" -> runOnUiThread {
-                        tunnelConfig = null
-                        provisioningStatus = "设备已登记，等待管理员批准"
-                        if (showingSettings) renderSettings() else renderHome()
+                    "pending" -> {
+                        // A device that is no longer approved must not keep a live tunnel.
+                        try { backend.setState(TunnelSession.tunnel, Tunnel.State.DOWN, null) } catch (_: Exception) {}
+                        runOnUiThread {
+                            connected = false
+                            connectedAtMs = 0L
+                            tunnelConfig = null
+                            provisioningStatus = "设备已登记，等待管理员批准"
+                            if (showingSettings) renderSettings() else renderHome()
+                        }
                     }
                     "suspended", "revoked", "disabled" -> {
                         try { backend.setState(TunnelSession.tunnel, Tunnel.State.DOWN, null) } catch (_: Exception) {}
@@ -335,11 +341,23 @@ class MainActivity : Activity() {
                     }
                 }
             } catch (e: Exception) {
+                val authRejected = e.message.orEmpty().contains("invalid_device_token") ||
+                    e.message.orEmpty().contains("device_token_required")
+                if (authRejected) {
+                    try { backend.setState(TunnelSession.tunnel, Tunnel.State.DOWN, null) } catch (_: Exception) {}
+                }
                 runOnUiThread {
-                    provisioningStatus = if (connected || tunnelConfig != null) {
-                        "授权状态暂时无法核验，现有连接保持；恢复网络后将自动重试"
+                    if (authRejected) {
+                        connected = false
+                        connectedAtMs = 0L
+                        tunnelConfig = null
+                        provisioningStatus = "设备授权凭证无效，已停止连接，请重新登记"
                     } else {
-                        "自动获取配置失败：${e.message ?: "请检查网络和后台服务"}"
+                        provisioningStatus = if (connected || tunnelConfig != null) {
+                            "授权状态暂时无法核验，现有连接保持；恢复网络后将自动重试"
+                        } else {
+                            "自动获取配置失败：${e.message ?: "请检查网络和后台服务"}"
+                        }
                     }
                     if (showingSettings) renderSettings() else renderHome()
                 }
