@@ -161,6 +161,7 @@ jobs:
           ADMIN_TOKEN="$(openssl rand -hex 32)"
           PHP_PID=""
           cleanup() {
+            sudo ip link delete hsvp-test-client >/dev/null 2>&1 || true
             if [ -n "$PHP_PID" ]; then kill "$PHP_PID" >/dev/null 2>&1 || true; fi
             docker logs hsvp-wg-easy-it 2>&1 || true
             docker rm -f hsvp-wg-easy-it >/dev/null 2>&1 || true
@@ -172,6 +173,7 @@ jobs:
             --sysctl net.ipv4.ip_forward=1 \
             --sysctl net.ipv4.conf.all.src_valid_mark=1 \
             -p 127.0.0.1:51821:51821/tcp \
+            -p 127.0.0.1:51820:51820/udp \
             -v "$DATA_DIR:/etc/wireguard" \
             -v "$FAKE_BIN:/hsvp-ci-bin:ro" \
             -e PATH=/hsvp-ci-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
@@ -253,12 +255,8 @@ jobs:
             exit 1
           fi
           API="http://127.0.0.1:8080/api/v1"
-          make_device_key() {
-            local private_key
-            private_key="$(wg genkey)"
-            printf '%s' "$private_key" | wg pubkey
-          }
-          PUB1="$(make_device_key)"
+          CLIENT1_PRIVATE_KEY="$(wg genkey)"
+          PUB1="$(printf '%s' "$CLIENT1_PRIVATE_KEY" | wg pubkey)"
           ENROLL1="$(curl -fsS -X POST "$API/device-enrollments" -H 'Content-Type: application/json' --data "$(jq -n --arg key "$PUB1" '{public_key:$key,display_name:"hsvp-php-bridge-one",platform:"android"}')")"
           ID1="$(printf '%s' "$ENROLL1" | jq -r '.device_id')"
           DEV_TOKEN1="$(printf '%s' "$ENROLL1" | jq -r '.device_token')"
@@ -266,6 +264,40 @@ jobs:
           CONFIG1="$(curl -fsS "$API/devices/me/config" -H "Authorization: Bearer $DEV_TOKEN1")"
           printf '%s' "$CONFIG1" | jq -e '.interface.address and .peer.public_key and .peer.preshared_key and .peer.endpoint and (.peer.allowed_ips|type=="array")' >/dev/null
           docker exec hsvp-wg-easy-it wg show wg0 peers | grep -Fx "$PUB1"
+
+          # Establish a real WireGuard handshake from a temporary host-side
+          # client using the exact parameters delivered by the PHP API.
+          SERVER_PUBLIC_KEY="$(printf '%s' "$CONFIG1" | jq -r '.peer.public_key')"
+          CLIENT_PSK="$(printf '%s' "$CONFIG1" | jq -r '.peer.preshared_key')"
+          CLIENT_ADDRESS="$(printf '%s' "$CONFIG1" | jq -r '.interface.address' | cut -d, -f1)"
+          SERVER_ENDPOINT="$(printf '%s' "$CONFIG1" | jq -r '.peer.endpoint')"
+          printf '%s' "$CLIENT1_PRIVATE_KEY" > "$RUNNER_TEMP/hsvp-client.key"
+          printf '%s' "$CLIENT_PSK" > "$RUNNER_TEMP/hsvp-client.psk"
+          sudo ip link add hsvp-test-client type wireguard
+          sudo ip address add "$CLIENT_ADDRESS" dev hsvp-test-client
+          sudo wg set hsvp-test-client \
+            private-key "$RUNNER_TEMP/hsvp-client.key" \
+            peer "$SERVER_PUBLIC_KEY" \
+            preshared-key "$RUNNER_TEMP/hsvp-client.psk" \
+            endpoint "$SERVER_ENDPOINT" \
+            allowed-ips 10.8.0.1/32 \
+            persistent-keepalive 1
+          sudo ip link set up dev hsvp-test-client
+          handshake=0
+          for attempt in $(seq 1 30); do
+            timestamp="$(sudo wg show hsvp-test-client latest-handshakes | awk 'NR==1 {print $2}')"
+            if [ -n "$timestamp" ] && [ "$timestamp" -gt 0 ]; then handshake=1; break; fi
+            sleep 1
+          done
+          if [ "$handshake" -ne 1 ]; then
+            sudo wg show hsvp-test-client
+            docker exec hsvp-wg-easy-it wg show wg0
+            echo "A real WireGuard handshake did not complete"
+            exit 1
+          fi
+          SERVER_HANDSHAKE="$(docker exec hsvp-wg-easy-it wg show wg0 latest-handshakes | awk -v key="$PUB1" '$1==key {print $2}')"
+          test -n "$SERVER_HANDSHAKE" && test "$SERVER_HANDSHAKE" -gt 0
+          echo "A real WireGuard client/server handshake completed using PHP-issued configuration."
           curl -fsS -X POST "$API/admin/devices/$ID1/suspend" -H "Authorization: Bearer $ADMIN_TOKEN" | jq -e '.status == "suspended"' >/dev/null
           curl -fsS "$API/device-enrollments/$ID1" -H "Authorization: Bearer $DEV_TOKEN1" | jq -e '.status == "suspended"' >/dev/null
           CONFIG_CODE="$(curl -sS -o /dev/null -w '%{http_code}' "$API/devices/me/config" -H "Authorization: Bearer $DEV_TOKEN1")"
