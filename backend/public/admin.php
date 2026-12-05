@@ -141,6 +141,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
             }
             }
         }
+    } elseif ($action === 'delete') {
+        if (hsvp_delete_device($pdo, $id)) redirect_self();
+        $error = '只能删除待审批或已撤销的设备';
     } elseif ($action === 'restore') {
         $result = hsvp_restore_device($pdo, $id);
         if ($result === 'approved' || $result === 'pending') redirect_self();
@@ -209,6 +212,7 @@ label{display:block;font-weight:600;margin-top:8px}.actions{display:flex;gap:8px
 <form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><button type="submit" name="action" value="restore">恢复</button></form>
 <?php endif; ?>
 <?php if($d['status']!=='revoked'): ?><form method="post" class="actions"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><?php if($d['status']!=='suspended'): ?><button class="danger" name="action" value="suspend">停用</button><?php endif; ?><button class="danger" name="action" value="revoke" onclick="return confirm('确定永久撤销该设备？')">撤销</button></form><?php endif; ?>
+<?php if(in_array($d['status'],['pending','revoked'],true)): ?><form method="post" class="actions"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><button class="danger" name="action" value="delete" onclick="return confirm('确定删除这条设备记录？删除后无法找回')">删除记录</button></form><?php endif; ?>
 </section><?php endforeach; ?>
 <p class="muted">设备批准、停用和撤销会同步到 wg-easy 服务端。管理密钥仅保存在 PHP 服务端，不会下发到手机。</p>
 </main></html>

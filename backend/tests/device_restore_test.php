@@ -87,6 +87,8 @@ try {
     $enabled = fn(): string => file_get_contents($tempDir . '/enabled');
 
     $d = $enroll();
+    $gone = $enroll();
+    expect($act($gone, 'delete')[0] === 200 && $config($gone) === 401, 'delete pending device');
     expect($act($d, 'restore')[0] === 409, 'pending device cannot be restored');
     expect($act($d, 'approve')[0] === 200, 'approve');
     expect($act($d, 'suspend')[0] === 200 && $enabled() === '0' && $config($d) === 403, 'suspend');
@@ -105,12 +107,18 @@ try {
     expect($act($d, 'suspend')[0] === 409 && $act($d, 'restore')[0] === 409, 'revocation is final');
     expect($enabled() === '0', 'revoked peer stays disabled');
 
+    expect($act($d, 'delete')[0] === 200 && $config($d) === 401, 'delete revoked device');
+    expect($act($d, 'delete')[0] === 409, 'deleting twice is rejected');
+    $live = $enroll();
+    expect($act($live, 'approve')[0] === 200 && $act($live, 'delete')[0] === 409, 'approved device is not deletable');
+    expect($act($live, 'suspend')[0] === 200 && $act($live, 'delete')[0] === 409, 'suspended device is not deletable');
+
     $p = $enroll();
     expect($act($p, 'suspend')[0] === 200, 'suspend pending device');
     [$status, $result] = $act($p, 'restore');
     expect($status === 200 && $result['status'] === 'pending', 'never-approved device returns to pending');
 
-    echo "Suspend, restore and final revocation checks passed.\n";
+    echo "Suspend, restore, revocation and deletion checks passed.\n";
 } finally {
     foreach ($servers as $server) { proc_terminate($server); proc_close($server); }
     foreach (glob($tempDir . '/*') ?: [] as $file) unlink($file);

@@ -38,6 +38,7 @@ Send `Authorization: Bearer <HSVP_ADMIN_TOKEN>`:
 - `POST /api/v1/admin/devices/{id}/approve`
 - `POST /api/v1/admin/devices/{id}/suspend`
 - `POST /api/v1/admin/devices/{id}/restore` (suspended devices only; revocation is final)
+- `POST /api/v1/admin/devices/{id}/delete` (pending or revoked records only; remove the disabled client in wg-easy separately)
 - `POST /api/v1/admin/devices/{id}/revoke`
 
 Approval no longer accepts manually typed IP addresses, PSKs, or endpoints. It calls the patched wg-easy provisioning API. wg-easy validates the device public key, allocates unique IPv4/IPv6 addresses from its configured CIDRs, generates a PSK on the server, persists the peer, and synchronizes WireGuard. Only after that succeeds does the PHP backend mark the device approved and store the returned device configuration.

@@ -208,6 +208,11 @@ if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/approve$#
     }
 }
 
+if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/delete$#i', $route, $m)) {
+    if (!hsvp_delete_device($pdo, $m[1])) reply(409, ['error'=>'device_not_deletable']);
+    reply(200, ['ok'=>true,'device_id'=>$m[1],'deleted'=>true]);
+}
+
 if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/restore$#i', $route, $m)) {
     $result = hsvp_restore_device($pdo, $m[1]);
     if ($result === 'not_suspended') reply(409, ['error'=>'device_not_suspended']);

@@ -131,6 +131,16 @@ function hsvp_set_device_peer_enabled(int $clientId, bool $enabled): void {
 }
 
 /**
+ * Removes the record of a device that has no usable access. Approved and
+ * suspended devices must be revoked first.
+ */
+function hsvp_delete_device(PDO $pdo, string $id): bool {
+    $delete = $pdo->prepare('DELETE FROM devices WHERE id = ? AND status IN ("pending", "revoked")');
+    $delete->execute([$id]);
+    return $delete->rowCount() === 1;
+}
+
+/**
  * Restores a suspended device. A device that was never approved returns to the
  * pending queue. Otherwise wg-easy reuses (and re-enables) the peer that has the
  * same public key and returns a fresh copy of its configuration.
