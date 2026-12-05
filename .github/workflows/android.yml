@@ -75,21 +75,21 @@ jobs:
           disable-linux-hw-accel: auto
           script: timeout 15m gradle :app:connectedDebugAndroidTest --no-daemon --stacktrace -PhsvpApiBaseUrl="https://ci.invalid/api/v1"
       - name: Require HTTPS management API URL for installable package
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
         env:
-          HSVP_API_BASE_URL: ${{ inputs.api_base_url || secrets.HSVP_API_BASE_URL || '' }}
+          HSVP_API_BASE_URL: ${{ inputs.api_base_url || secrets.HSVP_API_BASE_URL || vars.HSVP_API_BASE_URL || 'https://vpn.lihansong.top/hsvp/api/v1' }}
         run: |
           case "$HSVP_API_BASE_URL" in
             https://*/api/v1) ;;
             *) echo "Provide workflow input api_base_url (HTTPS URL ending in /api/v1) before building an installable APK"; exit 1 ;;
           esac
       - name: Build one-click debug APK
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
         env:
-          HSVP_API_BASE_URL: ${{ inputs.api_base_url || secrets.HSVP_API_BASE_URL || '' }}
+          HSVP_API_BASE_URL: ${{ inputs.api_base_url || secrets.HSVP_API_BASE_URL || vars.HSVP_API_BASE_URL || 'https://vpn.lihansong.top/hsvp/api/v1' }}
         run: gradle :app:assembleDebug -PhsvpApiBaseUrl="$HSVP_API_BASE_URL"
       - name: Upload one-click APK
-        if: github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
           name: HS飞速-Android-debug
