@@ -108,7 +108,77 @@ try {
         throw new RuntimeException('Unapproved device unexpectedly received configuration');
     }
 
-    echo "Device enrollment, pending status, bearer authentication, and pre-approval config denial passed.\\n";
+    // Admin suspension must be reflected by the device status endpoint and
+    // must permanently deny configuration delivery while suspended.
+    [$status, $suspendResult] = api_request(
+        $base,
+        'POST',
+        '/api/v1/admin/devices/' . $enrollment['device_id'] . '/suspend',
+        [],
+        $adminToken
+    );
+    if ($status !== 200 || ($suspendResult['status'] ?? '') !== 'suspended') {
+        throw new RuntimeException('Admin could not suspend the enrolled device');
+    }
+    [$status, $suspendedState] = api_request(
+        $base,
+        'GET',
+        '/api/v1/device-enrollments/' . $enrollment['device_id'],
+        null,
+        $enrollment['device_token']
+    );
+    if ($status !== 200 || ($suspendedState['status'] ?? '') !== 'suspended') {
+        throw new RuntimeException('Suspended device status was not reported');
+    }
+    [$status] = api_request(
+        $base,
+        'GET',
+        '/api/v1/devices/me/config',
+        null,
+        $enrollment['device_token']
+    );
+    if ($status !== 403) throw new RuntimeException('Suspended device still received configuration');
+
+    // Revocation follows the same fail-closed path and is independently checked.
+    $secondPublicKey = base64_encode(random_bytes(32));
+    [$status, $secondEnrollment] = api_request($base, 'POST', '/api/v1/device-enrollments', [
+        'public_key' => $secondPublicKey,
+        'display_name' => 'CI revoked device',
+        'platform' => 'android',
+    ]);
+    if ($status !== 201 || empty($secondEnrollment['device_id'])) {
+        throw new RuntimeException('Could not enroll second device for revocation test');
+    }
+    [$status, $revokeResult] = api_request(
+        $base,
+        'POST',
+        '/api/v1/admin/devices/' . $secondEnrollment['device_id'] . '/revoke',
+        [],
+        $adminToken
+    );
+    if ($status !== 200 || ($revokeResult['status'] ?? '') !== 'revoked') {
+        throw new RuntimeException('Admin could not revoke the enrolled device');
+    }
+    [$status, $revokedState] = api_request(
+        $base,
+        'GET',
+        '/api/v1/device-enrollments/' . $secondEnrollment['device_id'],
+        null,
+        $secondEnrollment['device_token']
+    );
+    if ($status !== 200 || ($revokedState['status'] ?? '') !== 'revoked') {
+        throw new RuntimeException('Revoked device status was not reported');
+    }
+    [$status] = api_request(
+        $base,
+        'GET',
+        '/api/v1/devices/me/config',
+        null,
+        $secondEnrollment['device_token']
+    );
+    if ($status !== 403) throw new RuntimeException('Revoked device still received configuration');
+
+    echo "Enrollment, authentication, pending denial, admin suspension/revocation, and post-revocation config denial passed.\\n";
 } finally {
     if (is_resource($server)) {
         proc_terminate($server);
