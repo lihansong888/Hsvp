@@ -12,7 +12,7 @@ require_once dirname(__DIR__) . '/lib/wg_easy.php';
 
 function h(string $v): string { return htmlspecialchars($v, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); }
 function redirect_self(): never {
-    header('Location: ' . strtok($_SERVER['REQUEST_URI'] ?? 'admin.php', '?'));
+    header('Location: ' . ($_SERVER['REQUEST_URI'] ?? 'admin.php'));
     exit;
 }
 function admin_db(): PDO {
@@ -30,6 +30,9 @@ function admin_db(): PDO {
     $columns = $pdo->query('PRAGMA table_info(devices)')->fetchAll(PDO::FETCH_ASSOC);
     if (!in_array('wg_client_id', array_column($columns, 'name'), true)) {
         $pdo->exec('ALTER TABLE devices ADD COLUMN wg_client_id INTEGER');
+    }
+    if (!in_array('note', array_column($columns, 'name'), true)) {
+        $pdo->exec('ALTER TABLE devices ADD COLUMN note TEXT NOT NULL DEFAULT ""');
     }
     $pdo->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_devices_public_key ON devices(public_key)');
     return $pdo;
@@ -84,7 +87,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
     }
     $id = (string)($_POST['device_id'] ?? '');
     $action = (string)($_POST['action'] ?? '');
-    if ($action === 'approve') {
+    if ($action === 'note') {
+        // One line, at most 60 characters.
+        $note = trim((string)preg_replace('/\s+/u', ' ', (string)($_POST['note'] ?? '')));
+        $note = preg_match('/^.{0,60}/u', $note, $m) ? $m[0] : '';
+        $pdo->prepare('UPDATE devices SET note = ? WHERE id = ?')->execute([$note, $id]);
+        redirect_self();
+    } elseif ($action === 'approve') {
         $result = hsvp_approve_device($pdo, $id);
         if ($result === 'approved') redirect_self();
         $error = $result === 'failed'
@@ -120,7 +129,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
 }
 $statusFilter = (string)($_GET['status'] ?? 'pending');
 if (!in_array($statusFilter,['pending','approved','suspended','all'],true)) $statusFilter='pending';
-$sql='SELECT id,public_key,fingerprint,display_name,platform,status,created_at FROM devices';
+$sql='SELECT id,public_key,fingerprint,display_name,note,platform,status,created_at FROM devices';
 $args=[];
 if($statusFilter!=='all'){ $sql.=' WHERE status=?'; $args[]=$statusFilter; }
 $sql.=' ORDER BY created_at DESC LIMIT 500';
@@ -134,7 +143,7 @@ main{max-width:1050px;margin:24px auto;padding:0 16px}.tabs a{display:inline-blo
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
 input,textarea,button{font:inherit;padding:10px;border:1px solid #ccd5ce;border-radius:8px;width:100%;margin:4px 0}
 button{background:#176b45;color:white;border:0;font-weight:600;cursor:pointer}.danger{background:#a52b2b}.muted{color:#68756d}.key{font:12px monospace;word-break:break-all}
-label{display:block;font-weight:600;margin-top:8px}.actions{display:flex;gap:8px}.actions button{width:auto}
+label{display:block;font-weight:600;margin-top:8px}.actions{display:flex;gap:8px}.actions button{width:auto;white-space:nowrap}
 @media(max-width:560px){header{padding:16px}.actions{flex-wrap:wrap}}
 </style><header><strong>HS飞速 · 设备管理</strong><form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><button name="logout" value="1" style="width:auto;background:#ffffff22">退出</button></form></header>
 <main><nav class="tabs">
@@ -144,8 +153,9 @@ label{display:block;font-weight:600;margin-top:8px}.actions{display:flex;gap:8px
 <?php if($error!==''): ?><p style="color:#b42318"><?=h($error)?></p><?php endif; ?>
 <?php if(!$devices): ?><div class="card">当前没有设备记录。</div><?php endif; ?>
 <?php foreach($devices as $d): ?><section class="card">
-<div class="grid"><div><strong><?=h($d['display_name'])?></strong><p class="muted"><?=h(['pending'=>'待审批','provisioning'=>'处理中','approved'=>'已授权','suspended'=>'已停用','revoked'=>'已撤销'][$d['status']] ?? $d['status'])?> · <?=h($d['created_at'])?></p><p>密钥指纹：<b><?=h($d['fingerprint'])?></b></p><p class="key">设备公钥：<?=h($d['public_key'])?></p></div>
+<div class="grid"><div><strong><?=h($d['note'] !== '' ? $d['note'] : $d['display_name'])?></strong><?php if($d['note'] !== ''): ?> <span class="muted"><?=h($d['display_name'])?></span><?php endif; ?><p class="muted"><?=h(['pending'=>'待审批','provisioning'=>'处理中','approved'=>'已授权','suspended'=>'已停用','revoked'=>'已撤销'][$d['status']] ?? $d['status'])?> · <?=h($d['created_at'])?></p><p>密钥指纹：<b><?=h($d['fingerprint'])?></b></p><p class="key">设备公钥：<?=h($d['public_key'])?></p></div>
 <div><p>设备 ID</p><p class="key"><?=h($d['id'])?></p><p>平台：<?=h($d['platform'])?></p></div></div>
+<form method="post" class="actions"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><input name="note" maxlength="60" value="<?=h($d['note'])?>" placeholder="备注，例如：爸爸的手机" style="flex:1;min-width:0"><button type="submit" name="action" value="note">保存备注</button></form>
 <?php if(in_array($d['status'],['pending','suspended'],true)): ?>
 <form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><button type="submit" name="action" value="approve">批准</button></form>
 <?php endif; ?>
