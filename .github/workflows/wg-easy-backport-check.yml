@@ -277,10 +277,11 @@ jobs:
           echo "Assigning test tunnel address: $CLIENT_ADDRESS"
           sudo ip address add "$CLIENT_ADDRESS" dev hsvp-ci0
           echo "Applying PHP-issued server key and PSK"
-          {
-            printf '[Interface]\nPrivateKey = %s\n\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nEndpoint = %s\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 1\n' \
-              "$CLIENT1_PRIVATE_KEY" "$SERVER_PUBLIC_KEY" "$CLIENT_PSK" "$SERVER_ENDPOINT"
-          } | sudo wg setconf hsvp-ci0 /dev/stdin
+          WG_CONFIG="$RUNNER_TEMP/hsvp-ci-client.conf"
+          printf '[Interface]\nPrivateKey = %s\n\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nEndpoint = %s\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 1\n' \
+            "$CLIENT1_PRIVATE_KEY" "$SERVER_PUBLIC_KEY" "$CLIENT_PSK" "$SERVER_ENDPOINT" > "$WG_CONFIG"
+          chmod 600 "$WG_CONFIG"
+          sudo wg setconf hsvp-ci0 "$WG_CONFIG"
           echo "Bringing test WireGuard interface up"
           sudo ip link set up dev hsvp-ci0
           handshake=0
