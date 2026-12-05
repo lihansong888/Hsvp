@@ -274,15 +274,17 @@ jobs:
           printf '%s' "$CLIENT1_PRIVATE_KEY" > "$RUNNER_TEMP/hsvp-client.key"
           printf '%s' "$CLIENT_PSK" > "$RUNNER_TEMP/hsvp-client.psk"
           chmod 600 "$RUNNER_TEMP/hsvp-client.key" "$RUNNER_TEMP/hsvp-client.psk"
+          sudo install -m 600 "$RUNNER_TEMP/hsvp-client.key" /tmp/hsvp-ci-client.key
+          sudo install -m 600 "$RUNNER_TEMP/hsvp-client.psk" /tmp/hsvp-ci-client.psk
           echo "Creating host-side WireGuard test interface"
           sudo ip link add hsvp-ci0 type wireguard
           echo "Assigning test tunnel address: $CLIENT_ADDRESS"
           sudo ip address add "$CLIENT_ADDRESS" dev hsvp-ci0
           echo "Applying PHP-issued server key and PSK"
           sudo wg set hsvp-ci0 \
-            private-key "$RUNNER_TEMP/hsvp-client.key" \
+            private-key /tmp/hsvp-ci-client.key \
             peer "$SERVER_PUBLIC_KEY" \
-            preshared-key "$RUNNER_TEMP/hsvp-client.psk" \
+            preshared-key /tmp/hsvp-ci-client.psk \
             endpoint "$SERVER_ENDPOINT" \
             allowed-ips 10.8.0.1/32 \
             persistent-keepalive 1
