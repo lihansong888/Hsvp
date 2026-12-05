@@ -34,6 +34,9 @@ function admin_db(): PDO {
     if (!in_array('note', array_column($columns, 'name'), true)) {
         $pdo->exec('ALTER TABLE devices ADD COLUMN note TEXT NOT NULL DEFAULT ""');
     }
+    if (!in_array('owner_name', array_column($columns, 'name'), true)) {
+        $pdo->exec('ALTER TABLE devices ADD COLUMN owner_name TEXT NOT NULL DEFAULT ""');
+    }
     $pdo->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_devices_public_key ON devices(public_key)');
     return $pdo;
 }
@@ -129,7 +132,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
 }
 $statusFilter = (string)($_GET['status'] ?? 'pending');
 if (!in_array($statusFilter,['pending','approved','suspended','all'],true)) $statusFilter='pending';
-$sql='SELECT id,public_key,fingerprint,display_name,note,platform,status,created_at FROM devices';
+$sql='SELECT id,public_key,fingerprint,display_name,owner_name,note,platform,status,created_at FROM devices';
 $args=[];
 if($statusFilter!=='all'){ $sql.=' WHERE status=?'; $args[]=$statusFilter; }
 $sql.=' ORDER BY created_at DESC LIMIT 500';
@@ -153,8 +156,8 @@ label{display:block;font-weight:600;margin-top:8px}.actions{display:flex;gap:8px
 <?php if($error!==''): ?><p style="color:#b42318"><?=h($error)?></p><?php endif; ?>
 <?php if(!$devices): ?><div class="card">当前没有设备记录。</div><?php endif; ?>
 <?php foreach($devices as $d): ?><section class="card">
-<div class="grid"><div><strong><?=h($d['note'] !== '' ? $d['note'] : $d['display_name'])?></strong><?php if($d['note'] !== ''): ?> <span class="muted"><?=h($d['display_name'])?></span><?php endif; ?><p class="muted"><?=h(['pending'=>'待审批','provisioning'=>'处理中','approved'=>'已授权','suspended'=>'已停用','revoked'=>'已撤销'][$d['status']] ?? $d['status'])?> · <?=h($d['created_at'])?></p><p>密钥指纹：<b><?=h($d['fingerprint'])?></b></p><p class="key">设备公钥：<?=h($d['public_key'])?></p></div>
-<div><p>设备 ID</p><p class="key"><?=h($d['id'])?></p><p>平台：<?=h($d['platform'])?></p></div></div>
+<div class="grid"><div><?php $platformName = ['android'=>'Android','windows'=>'Windows'][$d['platform']] ?? $d['platform']; ?><strong><?=h($d['note'] !== '' ? $d['note'] : ($d['owner_name'] !== '' ? $d['owner_name'] : $d['display_name']))?></strong><p class="muted"><?=h(implode(' · ', array_filter([$d['note'] !== '' ? $d['owner_name'] : '', $platformName, $d['display_name']], 'strlen')))?></p><p class="muted"><?=h(['pending'=>'待审批','provisioning'=>'处理中','approved'=>'已授权','suspended'=>'已停用','revoked'=>'已撤销'][$d['status']] ?? $d['status'])?> · <?=h($d['created_at'])?></p><p>密钥指纹：<b><?=h($d['fingerprint'])?></b></p><p class="key">设备公钥：<?=h($d['public_key'])?></p></div>
+<div><p>设备 ID</p><p class="key"><?=h($d['id'])?></p></div></div>
 <form method="post" class="actions"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><input name="note" maxlength="60" value="<?=h($d['note'])?>" placeholder="备注，例如：爸爸的手机" style="flex:1;min-width:0"><button type="submit" name="action" value="note">保存备注</button></form>
 <?php if(in_array($d['status'],['pending','suspended'],true)): ?>
 <form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><button type="submit" name="action" value="approve">批准</button></form>

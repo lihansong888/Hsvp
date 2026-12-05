@@ -13,7 +13,7 @@ on:
         type: string
 
 permissions:
-  contents: write
+  contents: read
 
 # Keep one emulator run per branch; newer commits supersede older queued/running checks.
 concurrency:
@@ -97,18 +97,3 @@ jobs:
           name: HS飞速-Android-debug
           path: app/build/outputs/apk/debug/app-debug.apk
 
-      - name: Package ZIP backup
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
-        run: |
-          cd app/build/outputs/apk/debug
-          zip -j HS-feisu-Android.zip app-debug.apk
-      - name: Publish public GitHub Release downloads
-        if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release view test-latest >/dev/null 2>&1 || gh release create test-latest --target "$GITHUB_SHA" --title "HS飞速 Android 测试版" --notes "HS飞速 Android 安装包。"
-          gh release upload test-latest \
-            app/build/outputs/apk/debug/app-debug.apk#HS飞速-Android.apk \
-            app/build/outputs/apk/debug/HS-feisu-Android.zip#HS飞速-Android.zip \
-            --clobber

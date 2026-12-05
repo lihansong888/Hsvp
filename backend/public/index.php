@@ -57,6 +57,9 @@ function db(): PDO {
     if (!in_array('wg_client_id', array_column($columns, 'name'), true)) {
         $pdo->exec('ALTER TABLE devices ADD COLUMN wg_client_id INTEGER');
     }
+    if (!in_array('owner_name', array_column($columns, 'name'), true)) {
+        $pdo->exec('ALTER TABLE devices ADD COLUMN owner_name TEXT NOT NULL DEFAULT ""');
+    }
     $pdo->exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_devices_public_key ON devices(public_key)');
     return $pdo;
 }
@@ -99,8 +102,11 @@ if ($method === 'POST' && $route === '/device-enrollments') {
     $publicKey = trim((string)($in['public_key'] ?? ''));
     $name = trim((string)($in['display_name'] ?? 'Android device'));
     $platform = (string)($in['platform'] ?? 'android');
+    // Optional so that already released clients can still enroll.
+    $owner = trim((string)($in['owner_name'] ?? ''));
     if (!wireguard_key($publicKey)
-        || !one_line($name, 80) || !in_array($platform, ['android'], true)) {
+        || !one_line($name, 80) || !in_array($platform, ['android', 'windows'], true)
+        || !preg_match('/^[^\\p{C}]{0,20}$/u', $owner)) {
         reply(422, ['error'=>'invalid_enrollment_data']);
     }
     $duplicate = $pdo->prepare('SELECT id FROM devices WHERE public_key = ? LIMIT 1');
@@ -112,10 +118,10 @@ if ($method === 'POST' && $route === '/device-enrollments') {
     $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
     $now = gmdate('c');
     $stmt = $pdo->prepare('INSERT INTO devices
-        (id,public_key,fingerprint,display_name,platform,token_hash,status,created_at,updated_at)
-        VALUES (?,?,?,?,?,?, "pending", ?, ?)');
+        (id,public_key,fingerprint,display_name,owner_name,platform,token_hash,status,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?, "pending", ?, ?)');
     try {
-        $stmt->execute([$id,$publicKey,$fingerprint,$name,$platform,hash('sha256',$token),$now,$now]);
+        $stmt->execute([$id,$publicKey,$fingerprint,$name,$owner,$platform,hash('sha256',$token),$now,$now]);
     } catch (Throwable $e) {
         reply(409, ['error'=>'device_already_registered_or_storage_error']);
     }
@@ -145,7 +151,7 @@ if (str_starts_with($route, '/admin/')) admin();
 if ($method === 'GET' && $route === '/admin/devices') {
     $status = (string)($_GET['status'] ?? 'pending');
     if (!in_array($status, ['pending','provisioning','approved','suspended','revoked','all'], true)) reply(422,['error'=>'invalid_status']);
-    $sql = 'SELECT id,public_key,fingerprint,display_name,platform,status,created_at,updated_at FROM devices';
+    $sql = 'SELECT id,public_key,fingerprint,display_name,owner_name,platform,status,created_at,updated_at FROM devices';
     $args = [];
     if ($status !== 'all') { $sql .= ' WHERE status = ?'; $args[] = $status; }
     $sql .= ' ORDER BY created_at DESC LIMIT 500';
