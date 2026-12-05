@@ -2,6 +2,7 @@ package com.hansong.hsvp
 
 import android.content.Context
 import android.util.Base64
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.wireguard.crypto.KeyPair
@@ -10,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -83,4 +85,32 @@ class DeviceSecurityInstrumentedTest {
         assertNotNull(config)
         pskBytes.fill(0)
     }
+    @Test
+    fun mainActivityLaunchesIntoSimpleHomeWhenBackendIsNotConfigured() {
+        val scenario = ActivityScenario.launch(MainActivity::class.java)
+        try {
+            scenario.onActivity { activity ->
+                val content = activity.findViewById<android.view.ViewGroup>(android.R.id.content)
+                assertNotNull(content)
+                assertEquals(1, content.childCount)
+                val root = content.getChildAt(0)
+                assertNotNull(root)
+                assertTrue(containsText(root, "HS飞速"))
+                assertTrue(containsText(root, "连接状态"))
+            }
+        } finally {
+            scenario.close()
+        }
+    }
+
+    private fun containsText(view: android.view.View, expected: String): Boolean {
+        if (view is android.widget.TextView && view.text.toString().contains(expected)) return true
+        if (view is android.view.ViewGroup) {
+            for (index in 0 until view.childCount) {
+                if (containsText(view.getChildAt(index), expected)) return true
+            }
+        }
+        return false
+    }
+
 }
