@@ -44,6 +44,18 @@ jobs:
       - name: Compile-check Android app (no distributable artifact)
         if: github.event_name != 'workflow_dispatch'
         run: gradle :app:assembleDebug -PhsvpApiBaseUrl="https://ci.invalid/api/v1"
+      - name: Enable KVM for Android emulator
+        if: github.event_name != 'workflow_dispatch'
+        run: |
+          if [ -e /dev/kvm ]; then
+            echo 'KVM device detected; enabling runner access.'
+            echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+            sudo udevadm control --reload-rules
+            sudo udevadm trigger --name-match=kvm
+            ls -l /dev/kvm
+          else
+            echo 'No /dev/kvm on this runner; emulator action will select software acceleration.'
+          fi
       - name: Run Android Keystore and WireGuard config instrumentation tests
         if: github.event_name != 'workflow_dispatch'
         uses: reactivecircus/android-emulator-runner@v2
@@ -54,6 +66,8 @@ jobs:
           profile: pixel_2
           disable-animations: true
           emulator-boot-timeout: 600
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          disable-linux-hw-accel: auto
           script: timeout 15m gradle :app:connectedDebugAndroidTest --no-daemon --stacktrace -PhsvpApiBaseUrl="https://ci.invalid/api/v1"
       - name: Require HTTPS management API URL for installable package
         if: github.event_name == 'workflow_dispatch'
