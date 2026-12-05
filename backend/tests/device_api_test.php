@@ -39,7 +39,8 @@ function api_request(string $base, string $method, string $path, ?array $payload
 
 try {
     $port = random_int(20000, 45000);
-    $command = [PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $publicDir];
+    // Use index.php as the built-in server router so nested API paths reach the front controller.
+    $command = [PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $publicDir, $publicDir . '/index.php'];
     $environment = array_merge(getenv(), [
         'HSVP_DB_PATH' => $dbPath,
         'HSVP_ADMIN_TOKEN' => $adminToken,
