@@ -39,18 +39,19 @@ class MainActivity : Activity() {
     private var provisioningStatus = "后台服务尚未配置"
     @Volatile private var provisioningInFlight = false
     private var lastProvisioningCheckMs = 0L
+    private var activityStarted = false
 
     private val handler = Handler(Looper.getMainLooper())
     private val durationUpdater = object : Runnable {
         override fun run() {
             if (connected && !showingSettings) updateConnectionDetails()
             if (BuildConfig.HSVP_API_BASE_URL.isNotBlank() &&
-                System.currentTimeMillis() - lastProvisioningCheckMs >= 15_000L) {
+                System.currentTimeMillis() - lastProvisioningCheckMs >= 30_000L) {
                 // Retry after startup/network failures too, not only after approval.
                 // This also lets the client notice an administrator-side state change.
                 refreshProvisioning(showLoading = false)
             }
-            handler.postDelayed(this, 1000L)
+            if (activityStarted) handler.postDelayed(this, 1000L)
         }
     }
 
@@ -68,19 +69,25 @@ class MainActivity : Activity() {
         connected = backend.getState(TunnelSession.tunnel) == Tunnel.State.UP
         renderHome()
         refreshProvisioning()
-        handler.post(durationUpdater)
     }
 
     override fun onStart() {
         super.onStart()
+        activityStarted = true
         TunnelSession.setStateListener { state ->
             runOnUiThread { handleTunnelState(state) }
         }
         connected = backend.getState(TunnelSession.tunnel) == Tunnel.State.UP
         refreshUiIfVisible()
+        // Re-check immediately whenever the app returns to the foreground.
+        refreshProvisioning(showLoading = false)
+        handler.removeCallbacks(durationUpdater)
+        handler.post(durationUpdater)
     }
 
     override fun onStop() {
+        activityStarted = false
+        handler.removeCallbacks(durationUpdater)
         TunnelSession.setStateListener(null)
         super.onStop()
     }
