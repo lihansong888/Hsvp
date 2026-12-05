@@ -279,7 +279,7 @@ jobs:
           echo "Applying PHP-issued server key and PSK"
           sudo mkdir -p /etc/wireguard
           {
-            printf '[Interface]\\nPrivateKey = %s\\n\\n[Peer]\\nPublicKey = %s\\nPresharedKey = %s\\nEndpoint = %s\\nAllowedIPs = 10.8.0.1/32\\nPersistentKeepalive = 1\\n' \
+            printf '[Interface]\nPrivateKey = %s\n\n[Peer]\nPublicKey = %s\nPresharedKey = %s\nEndpoint = %s\nAllowedIPs = 10.8.0.1/32\nPersistentKeepalive = 1\n' \
               "$CLIENT1_PRIVATE_KEY" "$SERVER_PUBLIC_KEY" "$CLIENT_PSK" "$SERVER_ENDPOINT"
           } | sudo tee /etc/wireguard/hsvp-ci.conf >/dev/null
           sudo chmod 600 /etc/wireguard/hsvp-ci.conf
