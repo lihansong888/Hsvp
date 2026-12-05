@@ -13,31 +13,32 @@ HS飞速是用于本人及明确授权人员安全访问自有网络和服务器
 
 ## 当前开发状态
 
-- [x] Android 工程基础结构
-- [x] WireGuard 官方 Android Tunnel Library
-- [x] GitHub Actions Android Debug APK 构建流程
-- [x] Android 导入管理员签发的 WireGuard 配置
-- [x] Android 本地保存配置并连接/断开私人网络
-- [x] Android 本地设备密钥生成与 Android Keystore 加密保存
-- [x] Android 简化首页：连接状态、单一连接按钮、设备配置状态和连接时长
-- [x] 将设备公钥与设备编号移至设置页
-- [ ] 后台设备登记、授权、停用与撤销
-- [ ] 后台自动签发并下发设备专属配置
-- [ ] 断线恢复、网络切换恢复和连接诊断
+- [x] Android 极简连接/断开首页与隧道生命周期管理
+- [x] Android 本地生成 WireGuard 密钥，私钥使用 Android Keystore AES-GCM 加密
+- [x] 设备授权凭证加密保存
+- [x] 自动登记设备、等待审批、获取专属隧道参数
+- [x] 前台授权状态复核；设备停用、撤销或授权失效时停止隧道
+- [x] PHP 后台设备登记、审批、停用与撤销
+- [x] PHP 后台通过专用机器令牌调用定制 wg-easy provisioning API
+- [x] Android 编译、PHP API 测试、Android Keystore/WireGuard 配置模拟器测试通过
+- [x] 独立 Docker 环境完成 wg-easy peer 创建、同步、真实 WireGuard 握手及停用/恢复集成验证
+- [ ] 将定制 wg-easy v15.5.0 安全部署到正式服务器
+- [ ] 将 PHP 管理后台部署到正式 HTTPS 域名并配置环境变量
+- [ ] 使用正式后台地址构建并实机验证一键连接 APK
 - [ ] Windows 客户端
-- [ ] 多节点管理（初期只启用一个自有网络节点）
+- [ ] 多节点管理（首期仅启用一个自有网络节点）
 
-## Android 测试
+## Android 构建
 
-需要 JDK 17 和 Android SDK 35：
+Android 工程使用 JDK 17、Android SDK 35。普通 CI 运行编译检查和 Android 模拟器安全测试；可分发 APK 仅在提供真实 HTTPS 管理 API 地址后构建。
 
-```bash
-gradle :app:assembleDebug
-```
+APK 构建参数为 Gradle 属性 `hsvpApiBaseUrl`，地址必须以 `https://` 开头并以 `/api/v1` 结尾。**不要把 wg-easy 管理页面地址当作 Hsvp API 地址。**
 
-APK 输出位置：`app/build/outputs/apk/debug/app-debug.apk`。
+## 后台部署前提
 
-当前过渡版本仍需在“设置”中导入管理员为本设备单独签发的 WireGuard 配置。后台自动授权和配置下发尚未实现；接入后台后，普通用户将不再需要手动导入配置。
+后台部署说明见 [backend/README.md](backend/README.md)。PHP 后台需要 PHP 8.1+、PDO SQLite、独立数据库目录及 HTTPS。它还必须连接到应用了本仓库定制补丁的 wg-easy v15.5.0；普通原版 wg-easy 不包含所需 provisioning API。
+
+当前 CI 的成功只代表隔离测试环境验证通过，不代表已经部署到用户 VPS。不会在未经明确授权的情况下修改现有 VPS、Docker 容器或 WireGuard 服务。
 
 ## 安全说明
 
