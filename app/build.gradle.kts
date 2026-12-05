@@ -16,7 +16,7 @@ android {
         versionCode = 1
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-                buildConfigField("String", "HSVP_API_BASE_URL", "\"${hsvpApiBaseUrl}\"")
+        buildConfigField("String", "HSVP_API_BASE_URL", "\"${hsvpApiBaseUrl}\"")
     }
 
     buildFeatures {
