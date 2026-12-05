@@ -161,7 +161,7 @@ jobs:
           ADMIN_TOKEN="$(openssl rand -hex 32)"
           PHP_PID=""
           cleanup() {
-            sudo ip link delete hsvp-test-client >/dev/null 2>&1 || true
+            sudo ip link delete hsvp-ci0 >/dev/null 2>&1 || true
             if [ -n "$PHP_PID" ]; then kill "$PHP_PID" >/dev/null 2>&1 || true; fi
             docker logs hsvp-wg-easy-it 2>&1 || true
             docker rm -f hsvp-wg-easy-it >/dev/null 2>&1 || true
@@ -273,24 +273,25 @@ jobs:
           SERVER_ENDPOINT="$(printf '%s' "$CONFIG1" | jq -r '.peer.endpoint')"
           printf '%s' "$CLIENT1_PRIVATE_KEY" > "$RUNNER_TEMP/hsvp-client.key"
           printf '%s' "$CLIENT_PSK" > "$RUNNER_TEMP/hsvp-client.psk"
-          sudo ip link add hsvp-test-client type wireguard
-          sudo ip address add "$CLIENT_ADDRESS" dev hsvp-test-client
-          sudo wg set hsvp-test-client \
+          chmod 600 "$RUNNER_TEMP/hsvp-client.key" "$RUNNER_TEMP/hsvp-client.psk"
+          sudo ip link add hsvp-ci0 type wireguard
+          sudo ip address add "$CLIENT_ADDRESS" dev hsvp-ci0
+          sudo wg set hsvp-ci0 \
             private-key "$RUNNER_TEMP/hsvp-client.key" \
             peer "$SERVER_PUBLIC_KEY" \
             preshared-key "$RUNNER_TEMP/hsvp-client.psk" \
             endpoint "$SERVER_ENDPOINT" \
             allowed-ips 10.8.0.1/32 \
             persistent-keepalive 1
-          sudo ip link set up dev hsvp-test-client
+          sudo ip link set up dev hsvp-ci0
           handshake=0
           for attempt in $(seq 1 30); do
-            timestamp="$(sudo wg show hsvp-test-client latest-handshakes | awk 'NR==1 {print $2}')"
+            timestamp="$(sudo wg show hsvp-ci0 latest-handshakes | awk 'NR==1 {print $2}')"
             if [ -n "$timestamp" ] && [ "$timestamp" -gt 0 ]; then handshake=1; break; fi
             sleep 1
           done
           if [ "$handshake" -ne 1 ]; then
-            sudo wg show hsvp-test-client
+            sudo wg show hsvp-ci0
             docker exec hsvp-wg-easy-it wg show wg0
             echo "A real WireGuard handshake did not complete"
             exit 1
