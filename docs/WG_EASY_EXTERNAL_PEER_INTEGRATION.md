@@ -47,10 +47,11 @@
 - PHP 桥接层已对接上述接口，校验返回字段后才向 Android 返回隧道参数；停用/恢复操作也要求 wg-easy 同步成功。
 - Android 已实现本机密钥生成、加密保存及用本机私钥组装隧道配置；Android 编译检查已通过。
 - 补丁应用、数据库迁移兼容性 smoke test、TypeScript 检查、lint、格式检查、生产构建和上游测试对照已通过。
-- 独立 Docker 与 PHP 后台联合测试已通过 CI run `47455688569`：定制容器成功启动；provisioning API 创建真实 WireGuard peer；相同公钥重试复用原 client ID；停用后 peer 从 `wg show` 消失；重新启用后恢复。
-- 同一轮测试实际启动 PHP 后台并连接该临时 wg-easy 容器，完整通过设备登记、管理员审批、配置下发、设备停用、停用后拒绝配置、管理员撤销及撤销后拒绝配置；并核验停用/撤销后 WireGuard 运行态 Peer 已移除。
-- 测试使用 no-op iptables 命令绕过 GitHub runner 缺失的 NAT 内核模块，因此验证了 Peer 持久化、WireGuard 运行态同步及 PHP 业务流程，不代表互联网转发或远端手机握手。
-- Android CI run `47455688471` 已通过 PHP 语法、审批状态测试、设备 API 端到端测试和 Android 编译检查；APK 构建仍因正式 HTTPS Hsvp API 地址尚未配置而跳过。
-- 定制 Docker 镜像已作为 CI artifact `15903344394` 归档，仅用于后续测试，不代表生产部署包。
+- 独立 Docker、PHP 后台和 WireGuard 握手联合测试已通过 CI run `47457843084`：定制容器启动；provisioning API 创建真实 Peer；相同公钥重试复用原 client ID；停用后 Peer 从 `wg show` 消失；重新启用后恢复。
+- 同一轮测试实际启动 PHP 后台并连接临时 wg-easy 容器，完整通过设备登记、管理员审批、配置下发、设备停用、停用后拒绝配置、管理员撤销及撤销后拒绝配置；停用/撤销后 WireGuard 运行态 Peer 已移除。
+- 测试另外创建了宿主机 Linux WireGuard 客户端，直接使用 PHP 下发的设备地址、服务端公钥、PSK 和 Endpoint；客户端与服务端均报告握手成功。这证明了设备密钥参数和 UDP 隧道握手链路。
+- GitHub runner 缺少 NAT/转发所需的 iptables 内核模块，因此测试容器将防火墙命令替换为空操作；握手已验证，但互联网流量转发尚未验证。该客户端是 Linux 测试接口，不是 Android 真机。
+- 定制 Docker 镜像 artifact `15905117091` 已归档，仅用于后续测试，不代表生产部署包。
+- Android CI run `47457842873` 已通过 PHP 语法、审批状态测试、设备 API 端到端测试和 Android 编译检查；APK 构建仍因正式 HTTPS Hsvp API 地址尚未配置而跳过。
 
 **仍未完成：** 独立容器真实运行及 peer sync/disable/enable 测试、Android 真机端到端连接与握手、正式 API 部署和可分发 APK。不得将 CI 镜像构建或 Android 编译通过描述为生产可用。不得未经用户授权改动生产 VPS。
