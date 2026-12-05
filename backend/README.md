@@ -13,6 +13,7 @@ HS飞速 registers Android devices and controls access to an owner-managed priva
 
 Set these values in the PHP-FPM pool or hosting environment, never in public files:
 
+- `HSVP_API_PREFIX`: set to `/hsvp/api/v1` when using the existing `vpn.lihansong.top` host and `/hsvp/` path (the default remains `/api/v1` for a dedicated hostname).
 - `HSVP_DB_PATH`: absolute SQLite path outside the public web root, for example `/www/server/hs-vpn-data/hsvp.sqlite`
 - `HSVP_ADMIN_TOKEN`: random secret of at least 32 bytes for direct API administration
 - `HSVP_ADMIN_PASSWORD`: separate strong password for the browser admin page
@@ -21,7 +22,7 @@ Set these values in the PHP-FPM pool or hosting environment, never in public fil
 
 Generate a token with `openssl rand -hex 32`. Set the same value as `HSVP_WG_EASY_API_TOKEN` in PHP-FPM and `HSVP_PROVISIONING_TOKEN` in the patched wg-easy container. This is a dedicated machine-to-machine token, not the wg-easy administrator password. Do not put it into Android, JavaScript, the admin HTML, or the Git repository.
 
-Point the website document root at `backend/public`, or route `/api/v1/*` to `backend/public/index.php`. The browser admin page is `https://your-host/admin.php`.
+For this deployment, keep the existing wg-easy site on `https://vpn.lihansong.top` and mount the PHP app under `/hsvp/` on that same host. Set `HSVP_API_PREFIX=/hsvp/api/v1`; route `/hsvp/api/v1/*` to `backend/public/index.php` while preserving the original request URI, and route `/hsvp/admin.php` to `backend/public/admin.php`. The Android API base URL will be `https://vpn.lihansong.top/hsvp/api/v1`, and the admin page will be `https://vpn.lihansong.top/hsvp/admin.php`. Do not proxy `/hsvp/` to the wg-easy container. Keep the SQLite database outside the public web root.
 
 ## Device API
 
