@@ -63,15 +63,16 @@ The repository now contains an experimental source patch and CI validation workf
 
 **Status (2026-12-05):** the experimental v15.5.0 patch, PHP provisioning bridge, and Android client are committed. The patch passed source-contract checks, TypeScript typecheck, lint, formatting, production build, migration smoke test, and upstream test comparison (63 pass; the same 3 `trustedProxy` tests fail on pristine upstream and patched trees).
 
-The isolated runtime CI run `47457843084` completed successfully:
-- Patched wg-easy v15.5.0 container booted.
-- Provisioning API created a real kernel WireGuard peer.
-- Repeating the same device public key reused the same peer ID.
-- Disable removed the peer from the live WireGuard interface; re-enable restored it.
-- The real PHP backend completed device enrollment, admin approval, config delivery, suspension, config denial after suspension, and revocation against that disposable wg-easy container.
-- A separate host-side Linux WireGuard client was configured with the exact address, server public key, PSK and endpoint returned by the PHP API. The client and server both reported a successful WireGuard handshake.
+The isolated runtime CI run `47463314012` completed successfully on commit `cc7133039af7b1fb856e60262965295ea4f8c3bc`:
+- Built the patched wg-easy v15.5.0 Docker image and booted it in a disposable CI container.
+- Provisioned a real kernel WireGuard peer and verified the peer appeared on the live interface.
+- Verified idempotent retry with the same device public key.
+- Disabled and re-enabled the peer through the provisioning API and verified live peer removal/restoration.
+- Ran the PHP backend against that disposable wg-easy instance: device enrollment, administrator approval, configuration delivery, suspend/config denial, and revoke were successful; disabled/revoked peers were absent from the live interface.
+- Configured a temporary host-side WireGuard client using the exact network parameters returned by the PHP API and verified a real client/server handshake.
+- Uploaded CI-only image artifact `15908043033` (`hsvp-wg-easy-v15.5.0-device-key-image`, 14-day retention). It is a test artifact, not a production deployment package.
 
-The CI runner lacks the iptables kernel modules needed to test NAT/forwarding, so the isolated container test stubs firewall commands. The handshake proves peer keys, PSK, UDP endpoint and live WireGuard exchange; it does not prove internet routing or Android VPN-service behavior. The patched Docker image artifact is `15905117091` (CI-only; not a production deployment package).
+The CI runner lacks the iptables kernel modules needed to test NAT/forwarding, so firewall commands are stubbed in this isolated test. The handshake proves peer keys, PSK, UDP endpoint and live WireGuard exchange; it does not prove internet routing or Android VPN-service behavior.
 
 **Latest Android CI (2026-12-05):** run `47462659150` completed successfully on commit `e3a0df75a3136a8e447b25244b4bd7a993150e3e`. PHP syntax, approval-state tests, device enrollment API E2E, Android compile-check, and Android emulator instrumentation tests all passed. The instrumentation run covers Keystore-backed key/token persistence, WireGuard config construction, and app startup smoke coverage. The preceding run `47462606221` was cancelled by the branch concurrency rule when the newer commit superseded it; this is expected and the newer run passed.
 
