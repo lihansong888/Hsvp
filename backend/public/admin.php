@@ -43,6 +43,11 @@ if ($adminPassword === '') {
 }
 
 if (isset($_POST['logout'])) {
+    if (empty($_SESSION['hsvp_admin']) || empty($_SESSION['csrf'])
+        || !hash_equals((string)$_SESSION['csrf'], (string)($_POST['csrf'] ?? ''))) {
+        http_response_code(403);
+        exit('CSRF 校验失败');
+    }
     $_SESSION = [];
     session_destroy();
     redirect_self();
@@ -178,7 +183,7 @@ input,textarea,button{font:inherit;padding:10px;border:1px solid #ccd5ce;border-
 button{background:#176b45;color:white;border:0;font-weight:600;cursor:pointer}.danger{background:#a52b2b}.muted{color:#68756d}.key{font:12px monospace;word-break:break-all}
 label{display:block;font-weight:600;margin-top:8px}.actions{display:flex;gap:8px}.actions button{width:auto}
 @media(max-width:560px){header{padding:16px}.actions{flex-wrap:wrap}}
-</style><header><strong>HS飞速 · 设备管理</strong><form method="post"><button name="logout" value="1" style="width:auto;background:#ffffff22">退出</button></form></header>
+</style><header><strong>HS飞速 · 设备管理</strong><form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><button name="logout" value="1" style="width:auto;background:#ffffff22">退出</button></form></header>
 <main><nav class="tabs">
 <?php foreach(['pending'=>'待审批','provisioning'=>'授权处理中','approved'=>'已授权','suspended'=>'已停用','revoked'=>'已撤销','all'=>'全部设备'] as $key=>$label): ?>
 <a href="?status=<?=h($key)?>"><?=h($label)?></a><?php endforeach; ?>
