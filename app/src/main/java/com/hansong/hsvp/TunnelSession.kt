@@ -3,7 +3,6 @@ package com.hansong.hsvp
 import android.content.Context
 import com.wireguard.android.backend.GoBackend
 import com.wireguard.android.backend.Tunnel
-import java.util.concurrent.CopyOnWriteArraySet
 
 /**
  * Keeps one GoBackend and one stable Tunnel identity for the lifetime of the app process.
