@@ -19,13 +19,19 @@ internal class ProvisioningTokenStore(context: Context) {
         require(token.isNotBlank())
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key())
-        val encrypted = cipher.doFinal(token.toByteArray(Charsets.UTF_8))
-        prefs.edit()
-            .putString("token_ciphertext", Base64.encodeToString(encrypted, Base64.NO_WRAP))
-            .putString("token_iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
-            .putString("device_id", deviceId)
-            .apply()
-        encrypted.fill(0)
+        val plaintext = token.toByteArray(Charsets.UTF_8)
+        val encrypted = cipher.doFinal(plaintext)
+        try {
+            val saved = prefs.edit()
+                .putString("token_ciphertext", Base64.encodeToString(encrypted, Base64.NO_WRAP))
+                .putString("token_iv", Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+                .putString("device_id", deviceId)
+                .commit()
+            if (!saved) throw IllegalStateException("设备授权凭证保存失败")
+        } finally {
+            plaintext.fill(0)
+            encrypted.fill(0)
+        }
     }
 
     fun read(): String? {
