@@ -1,0 +1,121 @@
+<?php
+declare(strict_types=1);
+
+/**
+ * End-to-end smoke test for the public device enrollment API using PHP's
+ * local development server and an isolated temporary SQLite database.
+ */
+
+$publicDir = dirname(__DIR__) . '/public';
+$tempDir = sys_get_temp_dir() . '/hsvp-api-test-' . bin2hex(random_bytes(6));
+if (!mkdir($tempDir, 0700, true)) {
+    throw new RuntimeException('Cannot create temporary test directory');
+}
+$dbPath = $tempDir . '/devices.sqlite';
+$adminToken = bin2hex(random_bytes(32));
+$server = null;
+$pipes = [];
+
+function api_request(string $base, string $method, string $path, ?array $payload = null, ?string $token = null): array {
+    $headers = ['Accept: application/json'];
+    if ($token !== null) $headers[] = 'Authorization: Bearer ' . $token;
+    if ($payload !== null) $headers[] = 'Content-Type: application/json';
+    $context = stream_context_create(['http' => [
+        'method' => $method,
+        'header' => implode("\r\n", $headers),
+        'content' => $payload === null ? '' : json_encode($payload, JSON_THROW_ON_ERROR),
+        'ignore_errors' => true,
+        'timeout' => 3,
+    ]]);
+    $body = file_get_contents($base . $path, false, $context);
+    $status = 0;
+    foreach ($http_response_header ?? [] as $line) {
+        if (preg_match('#^HTTP/\\S+\\s+(\\d{3})#', $line, $m)) $status = (int)$m[1];
+    }
+    $json = is_string($body) && $body !== '' ? json_decode($body, true) : [];
+    if (!is_array($json)) throw new RuntimeException('API returned invalid JSON');
+    return [$status, $json];
+}
+
+try {
+    $port = random_int(20000, 45000);
+    $command = [PHP_BINARY, '-S', '127.0.0.1:' . $port, '-t', $publicDir];
+    $environment = array_merge(getenv(), [
+        'HSVP_DB_PATH' => $dbPath,
+        'HSVP_ADMIN_TOKEN' => $adminToken,
+    ]);
+    $server = proc_open($command, [
+        0 => ['pipe', 'r'],
+        1 => ['pipe', 'w'],
+        2 => ['pipe', 'w'],
+    ], $pipes, dirname(__DIR__, 2), $environment);
+    if (!is_resource($server)) throw new RuntimeException('Cannot start local PHP server');
+    fclose($pipes[0]);
+
+    $base = 'http://127.0.0.1:' . $port;
+    $ready = false;
+    for ($i = 0; $i < 50; $i++) {
+        $socket = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.1);
+        if (is_resource($socket)) {
+            fclose($socket);
+            $ready = true;
+            break;
+        }
+        usleep(100000);
+    }
+    if (!$ready) throw new RuntimeException('Local PHP API server did not start');
+
+    $publicKey = base64_encode(random_bytes(32));
+    [$status, $enrollment] = api_request($base, 'POST', '/api/v1/device-enrollments', [
+        'public_key' => $publicKey,
+        'device_fingerprint' => 'untrusted-client-value',
+        'display_name' => 'CI Android device',
+        'platform' => 'android',
+    ]);
+    if ($status !== 201 || empty($enrollment['device_id']) || empty($enrollment['device_token'])
+        || $enrollment['status'] !== 'pending') {
+        throw new RuntimeException('Device enrollment did not return a pending device and token');
+    }
+
+    [$status, $state] = api_request(
+        $base,
+        'GET',
+        '/api/v1/device-enrollments/' . $enrollment['device_id'],
+        null,
+        $enrollment['device_token']
+    );
+    if ($status !== 200 || ($state['status'] ?? '') !== 'pending') {
+        throw new RuntimeException('New device status was not pending');
+    }
+
+    [$status] = api_request(
+        $base,
+        'GET',
+        '/api/v1/device-enrollments/' . $enrollment['device_id'],
+        null,
+        'invalid-token'
+    );
+    if ($status !== 401) throw new RuntimeException('Invalid device token was not rejected');
+
+    [$status, $configError] = api_request(
+        $base,
+        'GET',
+        '/api/v1/devices/me/config',
+        null,
+        $enrollment['device_token']
+    );
+    if ($status !== 202 || ($configError['error'] ?? '') !== 'configuration_not_available') {
+        throw new RuntimeException('Unapproved device unexpectedly received configuration');
+    }
+
+    echo "Device enrollment, pending status, bearer authentication, and pre-approval config denial passed.\\n";
+} finally {
+    if (is_resource($server)) {
+        proc_terminate($server);
+        proc_close($server);
+    }
+    foreach ([$dbPath, $dbPath . '-wal', $dbPath . '-shm'] as $file) {
+        if (is_file($file)) unlink($file);
+    }
+    if (is_dir($tempDir)) rmdir($tempDir);
+}
