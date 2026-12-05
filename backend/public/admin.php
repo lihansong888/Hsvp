@@ -142,42 +142,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
             }
         }
     } elseif ($action === 'delete') {
-        if (hsvp_delete_device($pdo, $id)) redirect_self();
-        $error = '只能删除待审批或已撤销的设备';
-    } elseif ($action === 'restore') {
-        $result = hsvp_restore_device($pdo, $id);
-        if ($result === 'approved' || $result === 'pending') redirect_self();
+        $result = hsvp_delete_device($pdo, $id);
+        if ($result === 'deleted') redirect_self();
         $error = $result === 'failed'
-            ? 'WireGuard 服务端恢复失败，设备仍保持停用状态'
-            : '设备状态已变化，请刷新后重试';
-    } elseif (in_array($action, ['suspend', 'revoke'], true)) {
-        $find = $pdo->prepare('SELECT id, status, wg_client_id FROM devices WHERE id = ? LIMIT 1');
-        $find->execute([$id]);
-        $device = $find->fetch(PDO::FETCH_ASSOC);
-
-        if (!$device) {
-            $error = '设备不存在';
-        } elseif ($action === 'suspend' && $device['status'] === 'revoked') {
-            $error = '设备已撤销，不能改为停用';
-        } else {
-            try {
-                if (!empty($device['wg_client_id'])) {
-                    hsvp_set_device_peer_enabled((int)$device['wg_client_id'], false);
-                }
-                $status = $action === 'suspend' ? 'suspended' : 'revoked';
-                $update = $pdo->prepare('UPDATE devices
-                    SET status = ?, config_json = NULL, updated_at = ? WHERE id = ?');
-                $update->execute([$status, gmdate('c'), $id]);
-                redirect_self();
-            } catch (Throwable $e) {
-                error_log('HSVP admin peer disable failed: ' . $e->getMessage());
-                $error = 'WireGuard 服务端停用失败，设备授权状态未改变';
-            }
-        }
+            ? 'WireGuard 服务端断开失败，设备记录未删除'
+            : '设备不存在';
     }
 }
 $statusFilter = (string)($_GET['status'] ?? 'pending');
-if (!in_array($statusFilter,['pending','provisioning','approved','suspended','revoked','all'],true)) $statusFilter='pending';
+if (!in_array($statusFilter,['pending','approved','all'],true)) $statusFilter='pending';
 $sql='SELECT id,public_key,fingerprint,display_name,platform,status,created_at FROM devices';
 $args=[];
 if($statusFilter!=='all'){ $sql.=' WHERE status=?'; $args[]=$statusFilter; }
@@ -196,7 +169,7 @@ label{display:block;font-weight:600;margin-top:8px}.actions{display:flex;gap:8px
 @media(max-width:560px){header{padding:16px}.actions{flex-wrap:wrap}}
 </style><header><strong>HS飞速 · 设备管理</strong><form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><button name="logout" value="1" style="width:auto;background:#ffffff22">退出</button></form></header>
 <main><nav class="tabs">
-<?php foreach(['pending'=>'待审批','provisioning'=>'授权处理中','approved'=>'已授权','suspended'=>'已停用','revoked'=>'已撤销','all'=>'全部设备'] as $key=>$label): ?>
+<?php foreach(['pending'=>'待审批','approved'=>'已授权','all'=>'全部设备'] as $key=>$label): ?>
 <a href="?status=<?=h($key)?>"><?=h($label)?></a><?php endforeach; ?>
 </nav>
 <?php if($error!==''): ?><p style="color:#b42318"><?=h($error)?></p><?php endif; ?>
@@ -208,11 +181,7 @@ label{display:block;font-weight:600;margin-top:8px}.actions{display:flex;gap:8px
 <form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><button type="submit" name="action" value="approve">批准并自动创建连接</button></form>
 <p class="muted">批准后由 wg-easy 自动分配设备地址、生成预共享密钥并创建服务端连接。</p>
 <?php endif; ?>
-<?php if($d['status']==='suspended'): ?>
-<form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><button type="submit" name="action" value="restore">恢复</button></form>
-<?php endif; ?>
-<?php if($d['status']!=='revoked'): ?><form method="post" class="actions"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><?php if($d['status']!=='suspended'): ?><button class="danger" name="action" value="suspend">停用</button><?php endif; ?><button class="danger" name="action" value="revoke" onclick="return confirm('确定永久撤销该设备？')">撤销</button></form><?php endif; ?>
-<?php if(in_array($d['status'],['pending','revoked'],true)): ?><form method="post" class="actions"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><button class="danger" name="action" value="delete" onclick="return confirm('确定删除这条设备记录？删除后无法找回')">删除记录</button></form><?php endif; ?>
+<form method="post" class="actions"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><button class="danger" name="action" value="delete" onclick="return confirm('确定删除该设备？删除后它将无法连接')">删除</button></form>
 </section><?php endforeach; ?>
-<p class="muted">设备批准、停用和撤销会同步到 wg-easy 服务端。管理密钥仅保存在 PHP 服务端，不会下发到手机。</p>
+<p class="muted">设备批准和删除会同步到 wg-easy 服务端。管理密钥仅保存在 PHP 服务端，不会下发到手机。</p>
 </main></html>

@@ -131,65 +131,28 @@ function hsvp_set_device_peer_enabled(int $clientId, bool $enabled): void {
 }
 
 /**
- * Removes the record of a device that has no usable access. Approved and
- * suspended devices must be revoked first.
- */
-function hsvp_delete_device(PDO $pdo, string $id): bool {
-    $delete = $pdo->prepare('DELETE FROM devices WHERE id = ? AND status IN ("pending", "revoked")');
-    $delete->execute([$id]);
-    return $delete->rowCount() === 1;
-}
-
-/**
- * Restores a suspended device. A device that was never approved returns to the
- * pending queue. Otherwise wg-easy reuses (and re-enables) the peer that has the
- * same public key and returns a fresh copy of its configuration.
+ * Disconnects a device and removes its record. The record is kept if the peer
+ * could not be disabled, so a still-connected device never disappears.
  *
- * @return string 'approved', 'pending', 'not_suspended', 'raced' or 'failed'
+ * @return string 'deleted', 'not_found' or 'failed'
  */
-function hsvp_restore_device(PDO $pdo, string $id): string {
-    $find = $pdo->prepare('SELECT * FROM devices WHERE id = ? AND status = "suspended" LIMIT 1');
+function hsvp_delete_device(PDO $pdo, string $id): string {
+    $find = $pdo->prepare('SELECT wg_client_id FROM devices WHERE id = ? LIMIT 1');
     $find->execute([$id]);
     $device = $find->fetch(PDO::FETCH_ASSOC);
-    if (!$device) return 'not_suspended';
+    if (!$device) return 'not_found';
 
-    $neverApproved = empty($device['wg_client_id']);
-    $reserve = $pdo->prepare('UPDATE devices SET status = ?, updated_at = ? WHERE id = ? AND status = "suspended"');
-    $reserve->execute([$neverApproved ? 'pending' : 'provisioning', gmdate('c'), $id]);
-    if ($reserve->rowCount() !== 1) return 'not_suspended';
-    if ($neverApproved) return 'pending';
-
-    $clientId = (int)$device['wg_client_id'];
-    try {
-        $provisioned = hsvp_create_device_peer(
-            (string)$device['display_name'],
-            (string)$device['public_key'],
-            (string)$device['id']
-        );
-        $clientId = $provisioned['wg_client_id'];
-        $update = $pdo->prepare('UPDATE devices
-            SET status = "approved", config_json = ?, wg_client_id = ?, updated_at = ?
-            WHERE id = ? AND status = "provisioning"');
-        $update->execute([
-            json_encode($provisioned['config'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
-            $clientId,
-            gmdate('c'),
-            $id,
-        ]);
-        if ($update->rowCount() === 1) return 'approved';
-        // The administrator suspended or revoked the device in the meantime.
-        hsvp_set_device_peer_enabled($clientId, false);
-        return 'raced';
-    } catch (Throwable $e) {
-        error_log('HSVP device restore failed: ' . $e->getMessage());
-        // The peer may already be enabled even though the response was lost.
+    if (!empty($device['wg_client_id'])) {
         try {
-            hsvp_set_device_peer_enabled($clientId, false);
-        } catch (Throwable $rollbackError) {
-            error_log('HSVP failed to disable peer after restore error: ' . $rollbackError->getMessage());
+            hsvp_set_device_peer_enabled((int)$device['wg_client_id'], false);
+        } catch (Throwable $e) {
+            // A client already removed in wg-easy has nothing left to disable.
+            if (!str_contains($e->getMessage(), '404_Device_peer_not_found')) {
+                error_log('HSVP failed to disable peer before deletion: ' . $e->getMessage());
+                return 'failed';
+            }
         }
-        $reset = $pdo->prepare('UPDATE devices SET status = "suspended", updated_at = ? WHERE id = ? AND status = "provisioning"');
-        $reset->execute([gmdate('c'), $id]);
-        return 'failed';
     }
+    $pdo->prepare('DELETE FROM devices WHERE id = ?')->execute([$id]);
+    return 'deleted';
 }

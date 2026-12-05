@@ -1,9 +1,9 @@
 <?php
 declare(strict_types=1);
 
-/** Approve, suspend, restore and revoke against a fake wg-easy on loopback. */
+/** Approve and delete against a fake wg-easy on loopback. */
 
-$tempDir = sys_get_temp_dir() . '/hsvp-restore-test-' . bin2hex(random_bytes(6));
+$tempDir = sys_get_temp_dir() . '/hsvp-delete-test-' . bin2hex(random_bytes(6));
 if (!mkdir($tempDir, 0700, true)) throw new RuntimeException('Cannot create temporary test directory');
 
 // Fake wg-easy: records peer state, and fails creation while the "fail" file exists.
@@ -13,6 +13,8 @@ $dir = __DIR__;
 header('Content-Type: application/json');
 $body = json_decode(file_get_contents('php://input') ?: '{}', true);
 if ($_SERVER['REQUEST_METHOD'] === 'PATCH') {
+    if (is_file("$dir/gone")) { http_response_code(404); echo '{"statusMessage":"Device peer not found"}'; return; }
+    if (is_file("$dir/fail")) { http_response_code(503); echo '{"error":"boom"}'; return; }
     file_put_contents("$dir/enabled", $body['enabled'] ? '1' : '0');
     echo json_encode(['ok' => true]);
     return;
@@ -86,39 +88,24 @@ try {
     $config = fn(array $d): int => api_request($base, 'GET', '/devices/me/config', null, $d['device_token'])[0];
     $enabled = fn(): string => file_get_contents($tempDir . '/enabled');
 
+    $pending = $enroll();
+    expect($act($pending, 'delete')[0] === 200 && $config($pending) === 401, 'delete pending device');
+    expect($act($pending, 'delete')[0] === 404, 'deleting twice is rejected');
+
     $d = $enroll();
-    $gone = $enroll();
-    expect($act($gone, 'delete')[0] === 200 && $config($gone) === 401, 'delete pending device');
-    expect($act($d, 'restore')[0] === 409, 'pending device cannot be restored');
-    expect($act($d, 'approve')[0] === 200, 'approve');
-    expect($act($d, 'suspend')[0] === 200 && $enabled() === '0' && $config($d) === 403, 'suspend');
-
+    expect($act($d, 'approve')[0] === 200 && $config($d) === 200, 'approve');
     touch($tempDir . '/fail');
-    expect($act($d, 'restore')[0] === 502, 'failed restore is reported');
-    expect($enabled() === '0' && $config($d) === 403, 'failed restore leaves peer disabled');
+    expect($act($d, 'delete')[0] === 502, 'failed disable is reported');
+    expect($config($d) === 200, 'record is kept when the peer cannot be disabled');
     unlink($tempDir . '/fail');
+    expect($act($d, 'delete')[0] === 200 && $enabled() === '0' && $config($d) === 401, 'delete approved device');
 
-    [$status, $result] = $act($d, 'restore');
-    expect($status === 200 && $result['status'] === 'approved', 'restore');
-    expect($enabled() === '1' && $config($d) === 200, 'restored device gets config');
+    $removed = $enroll();
+    expect($act($removed, 'approve')[0] === 200, 'approve second device');
+    touch($tempDir . '/gone');
+    expect($act($removed, 'delete')[0] === 200, 'delete when the wg-easy client is already gone');
 
-    expect($act($d, 'suspend')[0] === 200 && $act($d, 'revoke')[0] === 200, 'suspended device can be revoked');
-    expect($act($d, 'restore')[0] === 409, 'revoked device cannot be restored');
-    expect($act($d, 'suspend')[0] === 409 && $act($d, 'restore')[0] === 409, 'revocation is final');
-    expect($enabled() === '0', 'revoked peer stays disabled');
-
-    expect($act($d, 'delete')[0] === 200 && $config($d) === 401, 'delete revoked device');
-    expect($act($d, 'delete')[0] === 409, 'deleting twice is rejected');
-    $live = $enroll();
-    expect($act($live, 'approve')[0] === 200 && $act($live, 'delete')[0] === 409, 'approved device is not deletable');
-    expect($act($live, 'suspend')[0] === 200 && $act($live, 'delete')[0] === 409, 'suspended device is not deletable');
-
-    $p = $enroll();
-    expect($act($p, 'suspend')[0] === 200, 'suspend pending device');
-    [$status, $result] = $act($p, 'restore');
-    expect($status === 200 && $result['status'] === 'pending', 'never-approved device returns to pending');
-
-    echo "Suspend, restore, revocation and deletion checks passed.\n";
+    echo "Approve and delete checks passed.\n";
 } finally {
     foreach ($servers as $server) { proc_terminate($server); proc_close($server); }
     foreach (glob($tempDir . '/*') ?: [] as $file) unlink($file);
