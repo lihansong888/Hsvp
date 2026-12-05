@@ -274,8 +274,11 @@ jobs:
           printf '%s' "$CLIENT1_PRIVATE_KEY" > "$RUNNER_TEMP/hsvp-client.key"
           printf '%s' "$CLIENT_PSK" > "$RUNNER_TEMP/hsvp-client.psk"
           chmod 600 "$RUNNER_TEMP/hsvp-client.key" "$RUNNER_TEMP/hsvp-client.psk"
+          echo "Creating host-side WireGuard test interface"
           sudo ip link add hsvp-ci0 type wireguard
+          echo "Assigning test tunnel address: $CLIENT_ADDRESS"
           sudo ip address add "$CLIENT_ADDRESS" dev hsvp-ci0
+          echo "Applying PHP-issued server key and PSK"
           sudo wg set hsvp-ci0 \
             private-key "$RUNNER_TEMP/hsvp-client.key" \
             peer "$SERVER_PUBLIC_KEY" \
@@ -283,6 +286,7 @@ jobs:
             endpoint "$SERVER_ENDPOINT" \
             allowed-ips 10.8.0.1/32 \
             persistent-keepalive 1
+          echo "Bringing test WireGuard interface up"
           sudo ip link set up dev hsvp-ci0
           handshake=0
           for attempt in $(seq 1 30); do
@@ -308,7 +312,8 @@ jobs:
             exit 1
           fi
 
-          PUB2="$(make_device_key)"
+          CLIENT2_PRIVATE_KEY="$(wg genkey)"
+          PUB2="$(printf '%s' "$CLIENT2_PRIVATE_KEY" | wg pubkey)"
           ENROLL2="$(curl -fsS -X POST "$API/device-enrollments" -H 'Content-Type: application/json' --data "$(jq -n --arg key "$PUB2" '{public_key:$key,display_name:"hsvp-php-bridge-two",platform:"android"}')")"
           ID2="$(printf '%s' "$ENROLL2" | jq -r '.device_id')"
           DEV_TOKEN2="$(printf '%s' "$ENROLL2" | jq -r '.device_token')"
