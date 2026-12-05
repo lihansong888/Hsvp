@@ -1,0 +1,38 @@
+# Hsvp PHP-FPM routing template for the EXISTING https://vpn.lihansong.top host.
+# Merge these locations into the current HTTPS server block. Do not replace the
+# existing wg-easy reverse-proxy location. Replace BOTH placeholders below:
+#   /ABSOLUTE/PATH/TO/Hsvp/backend/public
+#   unix:/PATH/TO/php-fpm.sock  (or your actual PHP-FPM upstream)
+#
+# Keep this block in the HTTPS server only. The API and admin page require HTTPS.
+
+location = /hsvp {
+    return 301 /hsvp/;
+}
+
+location = /hsvp/ {
+    return 404;
+}
+
+location = /hsvp/admin.php {
+    include fastcgi_params;
+    fastcgi_param SCRIPT_FILENAME /ABSOLUTE/PATH/TO/Hsvp/backend/public/admin.php;
+    fastcgi_param SCRIPT_NAME /hsvp/admin.php;
+    fastcgi_param REQUEST_URI $request_uri;
+    fastcgi_param HTTPS on;
+    fastcgi_pass unix:/PATH/TO/php-fpm.sock;
+}
+
+location ^~ /hsvp/api/v1 {
+    include fastcgi_params;
+    fastcgi_param SCRIPT_FILENAME /ABSOLUTE/PATH/TO/Hsvp/backend/public/index.php;
+    fastcgi_param SCRIPT_NAME /hsvp/api/v1/index.php;
+    fastcgi_param REQUEST_URI $request_uri;
+    fastcgi_param HTTPS on;
+    fastcgi_pass unix:/PATH/TO/php-fpm.sock;
+}
+
+# Do not expose PHP source, SQLite files, or backend library files.
+location ^~ /hsvp/ {
+    return 404;
+}
