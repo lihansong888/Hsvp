@@ -44,8 +44,10 @@ class MainActivity : Activity() {
     private val durationUpdater = object : Runnable {
         override fun run() {
             if (connected && !showingSettings) updateConnectionDetails()
-            if ((tunnelConfig != null || provisioningStatus.contains("等待管理员批准")) &&
+            if (BuildConfig.HSVP_API_BASE_URL.isNotBlank() &&
                 System.currentTimeMillis() - lastProvisioningCheckMs >= 15_000L) {
+                // Retry after startup/network failures too, not only after approval.
+                // This also lets the client notice an administrator-side state change.
                 refreshProvisioning(showLoading = false)
             }
             handler.postDelayed(this, 1000L)
