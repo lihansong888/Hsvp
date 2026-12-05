@@ -153,7 +153,7 @@ jobs:
           # GitHub-hosted kernels may lack iptables kernel modules. This isolated
           # test validates WireGuard peer programming, not NAT/firewall routing.
           for command in iptables ip6tables iptables-restore ip6tables-restore; do
-            printf '%s\\n' '#!/bin/sh' 'exit 0' > "$FAKE_BIN/$command"
+            printf '%s\n' '#!/bin/sh' 'exit 0' > "$FAKE_BIN/$command"
             chmod +x "$FAKE_BIN/$command"
           done
           TOKEN="$(openssl rand -hex 32)"
@@ -170,9 +170,9 @@ jobs:
             --sysctl net.ipv4.conf.all.src_valid_mark=1 \
             -p 127.0.0.1:51821:51821/tcp \
             -v "$DATA_DIR:/etc/wireguard" \
-            -v "$FAKE_BIN:/hsvp-ci-bin:ro" \\
-            -e PATH=/hsvp-ci-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \\
-            -e DISABLE_IPV6=true \\
+            -v "$FAKE_BIN:/hsvp-ci-bin:ro" \
+            -e PATH=/hsvp-ci-bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
+            -e DISABLE_IPV6=true \
             -e INSECURE=true \
             -e INIT_ENABLED=true \
             -e INIT_USERNAME=hsvp-ci \
