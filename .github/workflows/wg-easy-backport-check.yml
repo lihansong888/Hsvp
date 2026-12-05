@@ -140,7 +140,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq wireguard-tools jq
+          sudo apt-get install -y -qq wireguard-tools jq php-cli php-sqlite3
           sudo modprobe wireguard || true
           if [ ! -c /dev/net/tun ]; then
             sudo mkdir -p /dev/net
@@ -158,7 +158,10 @@ jobs:
           done
           TOKEN="$(openssl rand -hex 32)"
           PASSWORD="$(openssl rand -hex 24)"
+          ADMIN_TOKEN="$(openssl rand -hex 32)"
+          PHP_PID=""
           cleanup() {
+            if [ -n "$PHP_PID" ]; then kill "$PHP_PID" >/dev/null 2>&1 || true; fi
             docker logs hsvp-wg-easy-it 2>&1 || true
             docker rm -f hsvp-wg-easy-it >/dev/null 2>&1 || true
           }
@@ -224,7 +227,69 @@ jobs:
             -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
             --data '{"enabled":true}' | jq -e '.enabled == true' >/dev/null
           docker exec hsvp-wg-easy-it wg show wg0 peers | grep -Fx "$PUBLIC_KEY"
-          echo "Isolated wg-easy provisioning, idempotent retry, disable, enable, and live WireGuard peer sync passed."
+
+          # Exercise the complete PHP approval/suspend/revoke bridge against this
+          # disposable wg-easy instance. HTTP is allowed only on PHP cli-server
+          # loopback by HSVP_TEST_ALLOW_HTTP; production PHP-FPM still requires HTTPS.
+          HSVP_TEST_ALLOW_HTTP=1 \
+          HSVP_DB_PATH="$RUNNER_TEMP/hsvp-bridge.sqlite" \
+          HSVP_ADMIN_TOKEN="$ADMIN_TOKEN" \
+          HSVP_WG_EASY_API_URL="http://127.0.0.1:51821" \
+          HSVP_WG_EASY_API_TOKEN="$TOKEN" \
+            php -S 127.0.0.1:8080 -t "$GITHUB_WORKSPACE/backend/public" \
+            "$GITHUB_WORKSPACE/backend/public/index.php" > "$RUNNER_TEMP/hsvp-php.log" 2>&1 &
+          PHP_PID=$!
+          php_ready=0
+          for attempt in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8080/api/v1/health | jq -e '.ok == true' >/dev/null; then
+              php_ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$php_ready" -ne 1 ]; then
+            cat "$RUNNER_TEMP/hsvp-php.log"
+            echo "Hsvp PHP API did not become ready"
+            exit 1
+          fi
+          API="http://127.0.0.1:8080/api/v1"
+          make_device_key() {
+            local private_key
+            private_key="$(wg genkey)"
+            printf '%s' "$private_key" | wg pubkey
+          }
+          PUB1="$(make_device_key)"
+          ENROLL1="$(curl -fsS -X POST "$API/device-enrollments" -H 'Content-Type: application/json' --data "$(jq -n --arg key "$PUB1" '{public_key:$key,display_name:"hsvp-php-bridge-one",platform:"android"}')")"
+          ID1="$(printf '%s' "$ENROLL1" | jq -r '.device_id')"
+          DEV_TOKEN1="$(printf '%s' "$ENROLL1" | jq -r '.device_token')"
+          curl -fsS -X POST "$API/admin/devices/$ID1/approve" -H "Authorization: Bearer $ADMIN_TOKEN" | jq -e '.status == "approved"' >/dev/null
+          CONFIG1="$(curl -fsS "$API/devices/me/config" -H "Authorization: Bearer $DEV_TOKEN1")"
+          printf '%s' "$CONFIG1" | jq -e '.interface.address and .peer.public_key and .peer.preshared_key and .peer.endpoint and (.peer.allowed_ips|type=="array")' >/dev/null
+          docker exec hsvp-wg-easy-it wg show wg0 peers | grep -Fx "$PUB1"
+          curl -fsS -X POST "$API/admin/devices/$ID1/suspend" -H "Authorization: Bearer $ADMIN_TOKEN" | jq -e '.status == "suspended"' >/dev/null
+          curl -fsS "$API/device-enrollments/$ID1" -H "Authorization: Bearer $DEV_TOKEN1" | jq -e '.status == "suspended"' >/dev/null
+          CONFIG_CODE="$(curl -sS -o /dev/null -w '%{http_code}' "$API/devices/me/config" -H "Authorization: Bearer $DEV_TOKEN1")"
+          test "$CONFIG_CODE" = "403"
+          if docker exec hsvp-wg-easy-it wg show wg0 peers | grep -Fxq "$PUB1"; then
+            echo "PHP suspend left the WireGuard peer active"
+            exit 1
+          fi
+
+          PUB2="$(make_device_key)"
+          ENROLL2="$(curl -fsS -X POST "$API/device-enrollments" -H 'Content-Type: application/json' --data "$(jq -n --arg key "$PUB2" '{public_key:$key,display_name:"hsvp-php-bridge-two",platform:"android"}')")"
+          ID2="$(printf '%s' "$ENROLL2" | jq -r '.device_id')"
+          DEV_TOKEN2="$(printf '%s' "$ENROLL2" | jq -r '.device_token')"
+          curl -fsS -X POST "$API/admin/devices/$ID2/approve" -H "Authorization: Bearer $ADMIN_TOKEN" | jq -e '.status == "approved"' >/dev/null
+          docker exec hsvp-wg-easy-it wg show wg0 peers | grep -Fx "$PUB2"
+          curl -fsS -X POST "$API/admin/devices/$ID2/revoke" -H "Authorization: Bearer $ADMIN_TOKEN" | jq -e '.status == "revoked"' >/dev/null
+          curl -fsS "$API/device-enrollments/$ID2" -H "Authorization: Bearer $DEV_TOKEN2" | jq -e '.status == "revoked"' >/dev/null
+          CONFIG_CODE="$(curl -sS -o /dev/null -w '%{http_code}' "$API/devices/me/config" -H "Authorization: Bearer $DEV_TOKEN2")"
+          test "$CONFIG_CODE" = "403"
+          if docker exec hsvp-wg-easy-it wg show wg0 peers | grep -Fxq "$PUB2"; then
+            echo "PHP revoke left the WireGuard peer active"
+            exit 1
+          fi
+          echo "Isolated wg-easy peer provisioning and PHP enrollment/approval/config/suspend/revoke end-to-end tests passed."
       - name: Upload patched Docker image artifact
         uses: actions/upload-artifact@v4
         with:
