@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 jobs:
   apply-and-build:
@@ -326,6 +327,23 @@ jobs:
             exit 1
           fi
           echo "Isolated wg-easy peer provisioning and PHP enrollment/approval/config/suspend/revoke end-to-end tests passed."
+      - name: Log in to GitHub Container Registry
+        if: github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish validated patched image
+        if: github.event_name != 'pull_request'
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/hsvp-wg-easy
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          docker tag hsvp/wg-easy:v15.5.0-device-key "$IMAGE:v15.5.0-device-key"
+          docker tag hsvp/wg-easy:v15.5.0-device-key "$IMAGE:sha-$COMMIT_SHA"
+          docker push "$IMAGE:v15.5.0-device-key"
+          docker push "$IMAGE:sha-$COMMIT_SHA"
       - name: Upload patched Docker image artifact
         uses: actions/upload-artifact@v4
         with:
