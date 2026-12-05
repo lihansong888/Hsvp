@@ -129,3 +129,57 @@ function hsvp_set_device_peer_enabled(int $clientId, bool $enabled): void {
         ['enabled' => $enabled]
     );
 }
+
+/**
+ * Restores a suspended device. A device that was never approved returns to the
+ * pending queue. Otherwise wg-easy reuses (and re-enables) the peer that has the
+ * same public key and returns a fresh copy of its configuration.
+ *
+ * @return string 'approved', 'pending', 'not_suspended', 'raced' or 'failed'
+ */
+function hsvp_restore_device(PDO $pdo, string $id): string {
+    $find = $pdo->prepare('SELECT * FROM devices WHERE id = ? AND status = "suspended" LIMIT 1');
+    $find->execute([$id]);
+    $device = $find->fetch(PDO::FETCH_ASSOC);
+    if (!$device) return 'not_suspended';
+
+    $neverApproved = empty($device['wg_client_id']);
+    $reserve = $pdo->prepare('UPDATE devices SET status = ?, updated_at = ? WHERE id = ? AND status = "suspended"');
+    $reserve->execute([$neverApproved ? 'pending' : 'provisioning', gmdate('c'), $id]);
+    if ($reserve->rowCount() !== 1) return 'not_suspended';
+    if ($neverApproved) return 'pending';
+
+    $clientId = (int)$device['wg_client_id'];
+    try {
+        $provisioned = hsvp_create_device_peer(
+            (string)$device['display_name'],
+            (string)$device['public_key'],
+            (string)$device['id']
+        );
+        $clientId = $provisioned['wg_client_id'];
+        $update = $pdo->prepare('UPDATE devices
+            SET status = "approved", config_json = ?, wg_client_id = ?, updated_at = ?
+            WHERE id = ? AND status = "provisioning"');
+        $update->execute([
+            json_encode($provisioned['config'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+            $clientId,
+            gmdate('c'),
+            $id,
+        ]);
+        if ($update->rowCount() === 1) return 'approved';
+        // The administrator suspended or revoked the device in the meantime.
+        hsvp_set_device_peer_enabled($clientId, false);
+        return 'raced';
+    } catch (Throwable $e) {
+        error_log('HSVP device restore failed: ' . $e->getMessage());
+        // The peer may already be enabled even though the response was lost.
+        try {
+            hsvp_set_device_peer_enabled($clientId, false);
+        } catch (Throwable $rollbackError) {
+            error_log('HSVP failed to disable peer after restore error: ' . $rollbackError->getMessage());
+        }
+        $reset = $pdo->prepare('UPDATE devices SET status = "suspended", updated_at = ? WHERE id = ? AND status = "provisioning"');
+        $reset->execute([gmdate('c'), $id]);
+        return 'failed';
+    }
+}

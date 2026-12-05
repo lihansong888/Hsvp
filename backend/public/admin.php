@@ -141,13 +141,21 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
             }
             }
         }
+    } elseif ($action === 'restore') {
+        $result = hsvp_restore_device($pdo, $id);
+        if ($result === 'approved' || $result === 'pending') redirect_self();
+        $error = $result === 'failed'
+            ? 'WireGuard 服务端恢复失败，设备仍保持停用状态'
+            : '设备状态已变化，请刷新后重试';
     } elseif (in_array($action, ['suspend', 'revoke'], true)) {
-        $find = $pdo->prepare('SELECT id, wg_client_id FROM devices WHERE id = ? LIMIT 1');
+        $find = $pdo->prepare('SELECT id, status, wg_client_id FROM devices WHERE id = ? LIMIT 1');
         $find->execute([$id]);
         $device = $find->fetch(PDO::FETCH_ASSOC);
 
         if (!$device) {
             $error = '设备不存在';
+        } elseif ($action === 'suspend' && $device['status'] === 'revoked') {
+            $error = '设备已撤销，不能改为停用';
         } else {
             try {
                 if (!empty($device['wg_client_id'])) {
@@ -197,7 +205,10 @@ label{display:block;font-weight:600;margin-top:8px}.actions{display:flex;gap:8px
 <form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><button type="submit" name="action" value="approve">批准并自动创建连接</button></form>
 <p class="muted">批准后由 wg-easy 自动分配设备地址、生成预共享密钥并创建服务端连接。</p>
 <?php endif; ?>
-<?php if(in_array($d['status'],['pending','approved'],true)): ?><form method="post" class="actions"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><button class="danger" name="action" value="suspend">停用</button><button class="danger" name="action" value="revoke" onclick="return confirm('确定永久撤销该设备？')">撤销</button></form><?php endif; ?>
+<?php if($d['status']==='suspended'): ?>
+<form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><button type="submit" name="action" value="restore">恢复</button></form>
+<?php endif; ?>
+<?php if($d['status']!=='revoked'): ?><form method="post" class="actions"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><?php if($d['status']!=='suspended'): ?><button class="danger" name="action" value="suspend">停用</button><?php endif; ?><button class="danger" name="action" value="revoke" onclick="return confirm('确定永久撤销该设备？')">撤销</button></form><?php endif; ?>
 </section><?php endforeach; ?>
 <p class="muted">设备批准、停用和撤销会同步到 wg-easy 服务端。管理密钥仅保存在 PHP 服务端，不会下发到手机。</p>
 </main></html>

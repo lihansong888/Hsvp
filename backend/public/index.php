@@ -208,11 +208,21 @@ if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/approve$#
     }
 }
 
+if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/restore$#i', $route, $m)) {
+    $result = hsvp_restore_device($pdo, $m[1]);
+    if ($result === 'not_suspended') reply(409, ['error'=>'device_not_suspended']);
+    if ($result === 'raced') reply(409, ['error'=>'device_restore_raced']);
+    if ($result === 'failed') reply(502, ['error'=>'wireguard_provisioning_failed']);
+    reply(200, ['ok'=>true,'device_id'=>$m[1],'status'=>$result]);
+}
+
 if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/(suspend|revoke)$#i', $route, $m)) {
-    $deviceQuery = $pdo->prepare('SELECT id, wg_client_id FROM devices WHERE id = ? LIMIT 1');
+    $deviceQuery = $pdo->prepare('SELECT id, status, wg_client_id FROM devices WHERE id = ? LIMIT 1');
     $deviceQuery->execute([$m[1]]);
     $device = $deviceQuery->fetch(PDO::FETCH_ASSOC);
     if (!$device) reply(404, ['error'=>'device_not_found']);
+    // Revocation is final; suspending must not turn it back into a restorable state.
+    if ($m[2] === 'suspend' && $device['status'] === 'revoked') reply(409, ['error'=>'device_revoked']);
 
     // Disable the real wg-easy peer first. If that fails, do not report a
     // successful revocation or change the local authorization state.

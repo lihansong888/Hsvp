@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.VpnService
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -37,6 +38,7 @@ class MainActivity : Activity() {
     private var connectedAtMs: Long = 0L
     private var showingSettings = false
     private var provisioningStatus = "后台服务尚未配置"
+    private var deviceFingerprint: String? = null
     @Volatile private var provisioningInFlight = false
     private var lastProvisioningCheckMs = 0L
     private var activityStarted = false
@@ -68,6 +70,7 @@ class MainActivity : Activity() {
         backend = TunnelSession.backend(this)
         connected = backend.getState(TunnelSession.tunnel) == Tunnel.State.UP
         renderHome()
+        loadDeviceFingerprint()
         refreshProvisioning()
     }
 
@@ -271,6 +274,31 @@ class MainActivity : Activity() {
         setPage(page)
     }
 
+    /** Shows the same fingerprint as the admin console so requests can be matched. */
+    private fun loadDeviceFingerprint() {
+        // No identity is created before a management backend is configured.
+        if (BuildConfig.HSVP_API_BASE_URL.isBlank()) return
+        Thread {
+            val value = try {
+                DeviceKeyStore(this).getOrCreate().fingerprint
+            } catch (_: Exception) {
+                return@Thread // refreshProvisioning reports key store errors.
+            }
+            runOnUiThread {
+                deviceFingerprint = value
+                if (!showingSettings) updateConnectionDetails()
+            }
+        }.start()
+    }
+
+    /** Manufacturer and model, limited to what the backend accepts as a name. */
+    private fun deviceDisplayName(): String =
+        "${Build.MANUFACTURER} ${Build.MODEL}"
+            .filter { it in ' '..'~' }
+            .trim()
+            .take(60)
+            .ifBlank { "Android device" }
+
     /**
      * Registers this installation automatically and fetches its approved
      * private-network parameters. Runs only when the build has an HTTPS API URL.
@@ -299,7 +327,7 @@ class MainActivity : Activity() {
                 val savedToken = tokenStore.read()
                 val savedDeviceId = tokenStore.readDeviceId()
                 val enrollment = if (savedToken.isNullOrBlank() || savedDeviceId.isNullOrBlank()) {
-                    api.enroll(identity.publicKey, identity.fingerprint, "Android device")
+                    api.enroll(identity.publicKey, identity.fingerprint, deviceDisplayName())
                 } else null
                 val token: String = enrollment?.deviceToken ?: savedToken!!
                 val deviceId: String = enrollment?.deviceId ?: savedDeviceId!!
@@ -324,6 +352,16 @@ class MainActivity : Activity() {
                             connectedAtMs = 0L
                             tunnelConfig = null
                             provisioningStatus = "设备已登记，等待管理员批准"
+                            if (showingSettings) renderSettings() else renderHome()
+                        }
+                    }
+                    "provisioning" -> {
+                        try { backend.setState(TunnelSession.tunnel, Tunnel.State.DOWN, null) } catch (_: Exception) {}
+                        runOnUiThread {
+                            connected = false
+                            connectedAtMs = 0L
+                            tunnelConfig = null
+                            provisioningStatus = "管理员正在处理授权，请稍候"
                             if (showingSettings) renderSettings() else renderHome()
                         }
                     }
@@ -463,7 +501,7 @@ class MainActivity : Activity() {
             provisioningStatus.contains("停用") -> "已停用"
             else -> "未就绪"
         }
-        detailText.text = "连接节点：私人网络节点\n设备授权：$authorization\n连接时长：$duration"
+        detailText.text = "设备指纹：${deviceFingerprint ?: "—"}\n连接节点：私人网络节点\n设备授权：$authorization\n连接时长：$duration"
     }
 
 }

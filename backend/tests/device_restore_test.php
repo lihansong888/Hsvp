@@ -1,0 +1,118 @@
+<?php
+declare(strict_types=1);
+
+/** Approve, suspend, restore and revoke against a fake wg-easy on loopback. */
+
+$tempDir = sys_get_temp_dir() . '/hsvp-restore-test-' . bin2hex(random_bytes(6));
+if (!mkdir($tempDir, 0700, true)) throw new RuntimeException('Cannot create temporary test directory');
+
+// Fake wg-easy: records peer state, and fails creation while the "fail" file exists.
+file_put_contents($tempDir . '/fake.php', <<<'FAKE'
+<?php
+$dir = __DIR__;
+header('Content-Type: application/json');
+$body = json_decode(file_get_contents('php://input') ?: '{}', true);
+if ($_SERVER['REQUEST_METHOD'] === 'PATCH') {
+    file_put_contents("$dir/enabled", $body['enabled'] ? '1' : '0');
+    echo json_encode(['ok' => true]);
+    return;
+}
+file_put_contents("$dir/enabled", '1');
+if (is_file("$dir/fail")) { http_response_code(503); echo '{"error":"boom"}'; return; }
+echo json_encode(['client_id' => 7,
+    'interface' => ['address' => '10.8.0.2/32', 'dns' => ['1.1.1.1']],
+    'peer' => ['public_key' => 'k', 'preshared_key' => 'p', 'endpoint' => 'h:1',
+        'allowed_ips' => ['10.8.0.0/24'], 'persistent_keepalive' => 25]]);
+FAKE);
+
+function api_request(string $base, string $method, string $path, ?array $payload = null, ?string $token = null): array {
+    $headers = ['Accept: application/json'];
+    if ($token !== null) $headers[] = 'Authorization: Bearer ' . $token;
+    if ($payload !== null) $headers[] = 'Content-Type: application/json';
+    $context = stream_context_create(['http' => [
+        'method' => $method,
+        'header' => implode("\r\n", $headers),
+        'content' => $payload === null ? '' : json_encode($payload, JSON_THROW_ON_ERROR),
+        'ignore_errors' => true,
+        'timeout' => 3,
+    ]]);
+    $body = file_get_contents($base . $path, false, $context);
+    $status = 0;
+    foreach ($http_response_header ?? [] as $line) {
+        if (preg_match('#^HTTP/\\S+\\s+(\\d{3})#', $line, $m)) $status = (int)$m[1];
+    }
+    $json = is_string($body) && $body !== '' ? json_decode($body, true) : [];
+    if (!is_array($json)) throw new RuntimeException('API returned invalid JSON');
+    return [$status, $json];
+}
+
+function start_server(string $router, int $port, array $env) {
+    $server = proc_open([PHP_BINARY, '-S', '127.0.0.1:' . $port, $router],
+        [0 => ['pipe', 'r'], 1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']],
+        $pipes, null, array_merge(getenv(), $env));
+    for ($i = 0; $i < 50; $i++) {
+        $socket = @fsockopen('127.0.0.1', $port, $errno, $errstr, 0.1);
+        if (is_resource($socket)) { fclose($socket); return $server; }
+        usleep(100000);
+    }
+    throw new RuntimeException('Local PHP server did not start');
+}
+function expect(bool $ok, string $label): void {
+    if (!$ok) throw new RuntimeException('FAILED: ' . $label);
+}
+
+$servers = [];
+try {
+    $port = random_int(20000, 45000);
+    $fakePort = $port + 1;
+    $admin = bin2hex(random_bytes(32));
+    $servers[] = start_server($tempDir . '/fake.php', $fakePort, []);
+    $servers[] = start_server(dirname(__DIR__) . '/public/index.php', $port, [
+        'HSVP_DB_PATH' => $tempDir . '/devices.sqlite',
+        'HSVP_ADMIN_TOKEN' => $admin,
+        'HSVP_API_PREFIX' => '/api/v1',
+        'HSVP_TEST_ALLOW_HTTP' => '1',
+        'HSVP_WG_EASY_API_URL' => 'http://127.0.0.1:' . $fakePort,
+        'HSVP_WG_EASY_API_TOKEN' => str_repeat('a', 64),
+    ]);
+    $base = 'http://127.0.0.1:' . $port . '/api/v1';
+    $enroll = function () use ($base): array {
+        return api_request($base, 'POST', '/device-enrollments',
+            ['public_key' => base64_encode(random_bytes(32)), 'platform' => 'android'])[1];
+    };
+    $act = function (array $d, string $action) use ($base, $admin): array {
+        return api_request($base, 'POST', "/admin/devices/{$d['device_id']}/$action", [], $admin);
+    };
+    $config = fn(array $d): int => api_request($base, 'GET', '/devices/me/config', null, $d['device_token'])[0];
+    $enabled = fn(): string => file_get_contents($tempDir . '/enabled');
+
+    $d = $enroll();
+    expect($act($d, 'restore')[0] === 409, 'pending device cannot be restored');
+    expect($act($d, 'approve')[0] === 200, 'approve');
+    expect($act($d, 'suspend')[0] === 200 && $enabled() === '0' && $config($d) === 403, 'suspend');
+
+    touch($tempDir . '/fail');
+    expect($act($d, 'restore')[0] === 502, 'failed restore is reported');
+    expect($enabled() === '0' && $config($d) === 403, 'failed restore leaves peer disabled');
+    unlink($tempDir . '/fail');
+
+    [$status, $result] = $act($d, 'restore');
+    expect($status === 200 && $result['status'] === 'approved', 'restore');
+    expect($enabled() === '1' && $config($d) === 200, 'restored device gets config');
+
+    expect($act($d, 'suspend')[0] === 200 && $act($d, 'revoke')[0] === 200, 'suspended device can be revoked');
+    expect($act($d, 'restore')[0] === 409, 'revoked device cannot be restored');
+    expect($act($d, 'suspend')[0] === 409 && $act($d, 'restore')[0] === 409, 'revocation is final');
+    expect($enabled() === '0', 'revoked peer stays disabled');
+
+    $p = $enroll();
+    expect($act($p, 'suspend')[0] === 200, 'suspend pending device');
+    [$status, $result] = $act($p, 'restore');
+    expect($status === 200 && $result['status'] === 'pending', 'never-approved device returns to pending');
+
+    echo "Suspend, restore and final revocation checks passed.\n";
+} finally {
+    foreach ($servers as $server) { proc_terminate($server); proc_close($server); }
+    foreach (glob($tempDir . '/*') ?: [] as $file) unlink($file);
+    rmdir($tempDir);
+}

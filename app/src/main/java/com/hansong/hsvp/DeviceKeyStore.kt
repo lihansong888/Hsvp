@@ -20,7 +20,10 @@ class DeviceKeyStore(private val context: android.content.Context) {
 
     data class Identity(val publicKey: String, val fingerprint: String)
 
-    fun getOrCreate(): Identity {
+    // Locked across instances: concurrent first launches must not create two identities.
+    fun getOrCreate(): Identity = synchronized(DeviceKeyStore::class.java) { loadOrCreateIdentity() }
+
+    private fun loadOrCreateIdentity(): Identity {
         val existing = prefs.getString("public_key", null)
         if (existing != null) {
             if (prefs.getString("private_ciphertext", null).isNullOrBlank() ||
