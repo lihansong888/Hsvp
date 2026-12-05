@@ -43,6 +43,8 @@ try {
     $environment = array_merge(getenv(), [
         'HSVP_DB_PATH' => $dbPath,
         'HSVP_ADMIN_TOKEN' => $adminToken,
+        // Exercise the production URL path on the existing vpn.lihansong.top host.
+        'HSVP_API_PREFIX' => '/hsvp/api/v1',
         // Force the bridge to be unavailable so approval must fail closed.
         'HSVP_WG_EASY_API_URL' => '',
         'HSVP_WG_EASY_API_TOKEN' => '',
@@ -69,7 +71,7 @@ try {
     if (!$ready) throw new RuntimeException('Local PHP API server did not start');
 
     $publicKey = base64_encode(random_bytes(32));
-    [$status, $enrollment] = api_request($base, 'POST', '/api/v1/device-enrollments', [
+    [$status, $enrollment] = api_request($base, 'POST', '/hsvp/api/v1/device-enrollments', [
         'public_key' => $publicKey,
         'device_fingerprint' => 'untrusted-client-value',
         'display_name' => 'CI Android device',
@@ -83,7 +85,7 @@ try {
     [$status, $state] = api_request(
         $base,
         'GET',
-        '/api/v1/device-enrollments/' . $enrollment['device_id'],
+        '/hsvp/api/v1/device-enrollments/' . $enrollment['device_id'],
         null,
         $enrollment['device_token']
     );
@@ -94,7 +96,7 @@ try {
     [$status] = api_request(
         $base,
         'GET',
-        '/api/v1/device-enrollments/' . $enrollment['device_id'],
+        '/hsvp/api/v1/device-enrollments/' . $enrollment['device_id'],
         null,
         'invalid-token'
     );
@@ -103,7 +105,7 @@ try {
     [$status, $configError] = api_request(
         $base,
         'GET',
-        '/api/v1/devices/me/config',
+        '/hsvp/api/v1/devices/me/config',
         null,
         $enrollment['device_token']
     );
@@ -116,7 +118,7 @@ try {
     [$status, $approvalError] = api_request(
         $base,
         'POST',
-        '/api/v1/admin/devices/' . $enrollment['device_id'] . '/approve',
+        '/hsvp/api/v1/admin/devices/' . $enrollment['device_id'] . '/approve',
         [],
         $adminToken
     );
@@ -126,7 +128,7 @@ try {
     [$status, $afterFailedApproval] = api_request(
         $base,
         'GET',
-        '/api/v1/device-enrollments/' . $enrollment['device_id'],
+        '/hsvp/api/v1/device-enrollments/' . $enrollment['device_id'],
         null,
         $enrollment['device_token']
     );
@@ -139,7 +141,7 @@ try {
     [$status, $suspendResult] = api_request(
         $base,
         'POST',
-        '/api/v1/admin/devices/' . $enrollment['device_id'] . '/suspend',
+        '/hsvp/api/v1/admin/devices/' . $enrollment['device_id'] . '/suspend',
         [],
         $adminToken
     );
@@ -149,7 +151,7 @@ try {
     [$status, $suspendedState] = api_request(
         $base,
         'GET',
-        '/api/v1/device-enrollments/' . $enrollment['device_id'],
+        '/hsvp/api/v1/device-enrollments/' . $enrollment['device_id'],
         null,
         $enrollment['device_token']
     );
@@ -159,7 +161,7 @@ try {
     [$status] = api_request(
         $base,
         'GET',
-        '/api/v1/devices/me/config',
+        '/hsvp/api/v1/devices/me/config',
         null,
         $enrollment['device_token']
     );
@@ -167,7 +169,7 @@ try {
 
     // Revocation follows the same fail-closed path and is independently checked.
     $secondPublicKey = base64_encode(random_bytes(32));
-    [$status, $secondEnrollment] = api_request($base, 'POST', '/api/v1/device-enrollments', [
+    [$status, $secondEnrollment] = api_request($base, 'POST', '/hsvp/api/v1/device-enrollments', [
         'public_key' => $secondPublicKey,
         'display_name' => 'CI revoked device',
         'platform' => 'android',
@@ -178,7 +180,7 @@ try {
     [$status, $revokeResult] = api_request(
         $base,
         'POST',
-        '/api/v1/admin/devices/' . $secondEnrollment['device_id'] . '/revoke',
+        '/hsvp/api/v1/admin/devices/' . $secondEnrollment['device_id'] . '/revoke',
         [],
         $adminToken
     );
@@ -188,7 +190,7 @@ try {
     [$status, $revokedState] = api_request(
         $base,
         'GET',
-        '/api/v1/device-enrollments/' . $secondEnrollment['device_id'],
+        '/hsvp/api/v1/device-enrollments/' . $secondEnrollment['device_id'],
         null,
         $secondEnrollment['device_token']
     );
@@ -198,7 +200,7 @@ try {
     [$status] = api_request(
         $base,
         'GET',
-        '/api/v1/devices/me/config',
+        '/hsvp/api/v1/devices/me/config',
         null,
         $secondEnrollment['device_token']
     );
