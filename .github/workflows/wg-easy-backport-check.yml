@@ -180,7 +180,7 @@ jobs:
             hsvp/wg-easy:v15.5.0-device-key
           ready=0
           for attempt in $(seq 1 90); do
-            code="$(curl -sS -o /dev/null -w '%{http_code}' http://127.0.0.1:51821/api/provisioning/clients || true)"
+            code="$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H 'Content-Type: application/json' --data '{}' http://127.0.0.1:51821/api/provisioning/clients || true)"
             if [ "$code" = "401" ]; then ready=1; break; fi
             if ! docker inspect -f '{{.State.Running}}' hsvp-wg-easy-it 2>/dev/null | grep -q true; then
               echo "Patched wg-easy container exited before becoming ready"
