@@ -1,0 +1,86 @@
+package com.hansong.hsvp
+
+import android.content.Context
+import android.util.Base64
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.wireguard.crypto.KeyPair
+import java.security.SecureRandom
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class DeviceSecurityInstrumentedTest {
+    private val context: Context
+        get() = InstrumentationRegistry.getInstrumentation().targetContext
+
+    @Test
+    fun deviceIdentitySurvivesStoreRecreationAndPrivateKeyIsEncrypted() {
+        context.getSharedPreferences("device_identity", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+
+        val firstStore = DeviceKeyStore(context)
+        val firstIdentity = firstStore.getOrCreate()
+        val privateKey = firstStore.readPrivateKeyForTunnel()
+
+        val secondStore = DeviceKeyStore(context)
+        val secondIdentity = secondStore.getOrCreate()
+        val prefs = context.getSharedPreferences("device_identity", Context.MODE_PRIVATE)
+
+        assertEquals(firstIdentity.publicKey, secondIdentity.publicKey)
+        assertEquals(firstIdentity.fingerprint, secondIdentity.fingerprint)
+        assertEquals(privateKey, secondStore.readPrivateKeyForTunnel())
+        assertNotNull(prefs.getString("private_ciphertext", null))
+        assertNotNull(prefs.getString("private_iv", null))
+        assertNotEquals(privateKey, prefs.getString("private_ciphertext", null))
+        assertNull(prefs.getString("private_key", null))
+    }
+
+    @Test
+    fun provisioningTokenIsEncryptedAndSurvivesStoreRecreation() {
+        val prefs = context.getSharedPreferences("hsvp_provisioning", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+
+        val token = "test-device-token-instrumentation"
+        val deviceId = "device-instrumentation-test"
+        ProvisioningTokenStore(context).save(token, deviceId)
+
+        val restored = ProvisioningTokenStore(context)
+        assertEquals(token, restored.read())
+        assertEquals(deviceId, restored.readDeviceId())
+        assertNotNull(prefs.getString("token_ciphertext", null))
+        assertNotEquals(token, prefs.getString("token_ciphertext", null))
+
+        restored.clear()
+        assertNull(restored.read())
+        assertNull(restored.readDeviceId())
+    }
+
+    @Test
+    fun deviceHeldPrivateKeyBuildsAValidWireGuardConfig() {
+        val store = DeviceKeyStore(context)
+        store.getOrCreate()
+        val serverKeyPair = KeyPair()
+        val pskBytes = ByteArray(32).also { SecureRandom().nextBytes(it) }
+        val psk = Base64.encodeToString(pskBytes, Base64.NO_WRAP)
+
+        val config = DeviceTunnelConfig(store).build(
+            DeviceTunnelProvisioning(
+                interfaceAddress = "10.8.0.2/32",
+                dnsServers = listOf("1.1.1.1"),
+                serverPublicKey = serverKeyPair.publicKey.toBase64(),
+                endpoint = "127.0.0.1:51820",
+                allowedIps = listOf("10.8.0.1/32"),
+                persistentKeepalive = 25,
+                preSharedKey = psk
+            )
+        )
+
+        assertNotNull(config)
+        pskBytes.fill(0)
+    }
+}
