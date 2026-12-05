@@ -148,7 +148,14 @@ jobs:
             sudo chmod 600 /dev/net/tun
           fi
           DATA_DIR="$RUNNER_TEMP/hsvp-wg-easy-runtime"
-          mkdir -p "$DATA_DIR"
+          FAKE_BIN="$RUNNER_TEMP/hsvp-ci-bin"
+          mkdir -p "$DATA_DIR" "$FAKE_BIN"
+          # GitHub-hosted kernels may lack iptables kernel modules. This isolated
+          # test validates WireGuard peer programming, not NAT/firewall routing.
+          for command in iptables ip6tables iptables-restore ip6tables-restore; do
+            printf '#!/bin/sh\\nexit 0\\n' > "$FAKE_BIN/$command"
+            chmod +x "$FAKE_BIN/$command"
+          done
           TOKEN="$(openssl rand -hex 32)"
           PASSWORD="$(openssl rand -hex 24)"
           cleanup() {
