@@ -18,6 +18,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    timeout-minutes: 35
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -52,7 +53,8 @@ jobs:
           arch: x86_64
           profile: pixel_2
           disable-animations: true
-          script: gradle :app:connectedDebugAndroidTest -PhsvpApiBaseUrl="https://ci.invalid/api/v1"
+          emulator-boot-timeout: 600
+          script: timeout 15m gradle :app:connectedDebugAndroidTest --no-daemon --stacktrace -PhsvpApiBaseUrl="https://ci.invalid/api/v1"
       - name: Require HTTPS management API URL for installable package
         if: github.event_name == 'workflow_dispatch'
         env:
