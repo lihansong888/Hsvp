@@ -10,7 +10,17 @@ function hsvp_wg_easy_request(string $method, string $path, ?array $payload = nu
     $base = rtrim((string)(getenv('HSVP_WG_EASY_API_URL') ?: ''), '/');
     $token = trim((string)(getenv('HSVP_WG_EASY_API_TOKEN') ?: ''));
 
-    if ($base === '' || $token === '' || !str_starts_with($base, 'https://')
+    $scheme = strtolower((string)parse_url($base, PHP_URL_SCHEME));
+    $host = strtolower((string)parse_url($base, PHP_URL_HOST));
+    // HTTP is permitted only for the isolated PHP built-in-server integration
+    // test and only over loopback. PHP-FPM/production always requires HTTPS.
+    $testLoopbackHttp = PHP_SAPI === 'cli-server'
+        && getenv('HSVP_TEST_ALLOW_HTTP') === '1'
+        && $scheme === 'http'
+        && in_array($host, ['127.0.0.1', 'localhost', '::1'], true);
+
+    if ($base === '' || $token === ''
+        || (!str_starts_with($base, 'https://') && !$testLoopbackHttp)
         || !preg_match('#^/api/provisioning/[A-Za-z0-9/_-]+$#', $path)
         || !preg_match('/^[A-Za-z0-9._~-]{32,512}$/', $token)) {
         throw new RuntimeException('wg_easy_bridge_not_configured');
