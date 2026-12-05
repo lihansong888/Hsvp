@@ -84,7 +84,10 @@ function wireguard_key(string $v): bool {
 
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $path = parse_url($_SERVER['REQUEST_URI'] ?? '/', PHP_URL_PATH) ?: '/';
-$prefix = '/api/v1';
+$prefix = rtrim((string)(getenv('HSVP_API_PREFIX') ?: '/api/v1'), '/');
+if ($prefix === '' || $prefix[0] !== '/' || str_contains($prefix, '..') || str_contains($prefix, '?') || str_contains($prefix, '#')) {
+    reply(500, ['error'=>'invalid_api_prefix']);
+}
 if (!str_starts_with($path, $prefix)) reply(404, ['error'=>'not_found']);
 $route = substr($path, strlen($prefix));
 $pdo = db();
