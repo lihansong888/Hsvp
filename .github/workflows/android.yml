@@ -15,6 +15,11 @@ on:
 permissions:
   contents: read
 
+# Keep one emulator run per branch; newer commits supersede older queued/running checks.
+concurrency:
+  group: hsvp-android-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-24.04
