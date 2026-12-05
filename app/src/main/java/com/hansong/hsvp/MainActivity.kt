@@ -44,7 +44,7 @@ class MainActivity : Activity() {
     private val durationUpdater = object : Runnable {
         override fun run() {
             if (connected && !showingSettings) updateConnectionDetails()
-            if (!connected && provisioningStatus.contains("等待管理员批准") &&
+            if ((tunnelConfig != null || provisioningStatus.contains("等待管理员批准")) &&
                 System.currentTimeMillis() - lastProvisioningCheckMs >= 15_000L) {
                 refreshProvisioning(showLoading = false)
             }
@@ -276,7 +276,8 @@ class MainActivity : Activity() {
         if (provisioningInFlight) return
         provisioningInFlight = true
         lastProvisioningCheckMs = System.currentTimeMillis()
-        tunnelConfig = null
+        // Keep the last valid config while checking status; a transient network
+        // failure must not make an already-authorized user's UI appear unconfigured.
         if (showLoading) {
             provisioningStatus = "正在向管理后台登记设备…"
             if (!showingSettings) renderHome() else renderSettings()
@@ -311,7 +312,7 @@ class MainActivity : Activity() {
                         provisioningStatus = "设备已登记，等待管理员批准"
                         if (showingSettings) renderSettings() else renderHome()
                     }
-                    "suspended", "revoked" -> {
+                    "suspended", "revoked", "disabled" -> {
                         try { backend.setState(TunnelSession.tunnel, Tunnel.State.DOWN, null) } catch (_: Exception) {}
                         runOnUiThread {
                             connected = false
@@ -321,15 +322,25 @@ class MainActivity : Activity() {
                             if (showingSettings) renderSettings() else renderHome()
                         }
                     }
-                    else -> runOnUiThread {
-                        tunnelConfig = null
-                        provisioningStatus = "后台返回未知设备状态：$state"
-                        if (showingSettings) renderSettings() else renderHome()
+                    else -> {
+                        // Fail closed for any unrecognized authorization state.
+                        try { backend.setState(TunnelSession.tunnel, Tunnel.State.DOWN, null) } catch (_: Exception) {}
+                        runOnUiThread {
+                            connected = false
+                            connectedAtMs = 0L
+                            tunnelConfig = null
+                            provisioningStatus = "后台返回未知设备状态，已停止连接：$state"
+                            if (showingSettings) renderSettings() else renderHome()
+                        }
                     }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
-                    provisioningStatus = "自动获取配置失败：${e.message ?: "请检查网络和后台服务"}"
+                    provisioningStatus = if (connected || tunnelConfig != null) {
+                        "授权状态暂时无法核验，现有连接保持；恢复网络后将自动重试"
+                    } else {
+                        "自动获取配置失败：${e.message ?: "请检查网络和后台服务"}"
+                    }
                     if (showingSettings) renderSettings() else renderHome()
                 }
             } finally {
