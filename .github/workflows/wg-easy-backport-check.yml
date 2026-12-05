@@ -318,15 +318,17 @@ jobs:
           DEV_TOKEN2="$(printf '%s' "$ENROLL2" | jq -r '.device_token')"
           curl -fsS -X POST "$API/admin/devices/$ID2/approve" -H "Authorization: Bearer $ADMIN_TOKEN" | jq -e '.status == "approved"' >/dev/null
           docker exec hsvp-wg-easy-it wg show wg0 peers | grep -Fx "$PUB2"
-          curl -fsS -X POST "$API/admin/devices/$ID2/revoke" -H "Authorization: Bearer $ADMIN_TOKEN" | jq -e '.status == "revoked"' >/dev/null
-          curl -fsS "$API/device-enrollments/$ID2" -H "Authorization: Bearer $DEV_TOKEN2" | jq -e '.status == "revoked"' >/dev/null
+          curl -fsS -X POST "$API/admin/devices/$ID2/delete" -H "Authorization: Bearer $ADMIN_TOKEN" | jq -e '.deleted == true' >/dev/null
           CONFIG_CODE="$(curl -sS -o /dev/null -w '%{http_code}' "$API/devices/me/config" -H "Authorization: Bearer $DEV_TOKEN2")"
-          test "$CONFIG_CODE" = "403"
+          test "$CONFIG_CODE" = "401"
           if docker exec hsvp-wg-easy-it wg show wg0 peers | grep -Fxq "$PUB2"; then
-            echo "PHP revoke left the WireGuard peer active"
+            echo "PHP delete left the WireGuard peer active"
             exit 1
           fi
-          echo "Isolated wg-easy peer provisioning and PHP enrollment/approval/config/suspend/revoke end-to-end tests passed."
+          # Approving a suspended device enables the same peer again.
+          curl -fsS -X POST "$API/admin/devices/$ID1/approve" -H "Authorization: Bearer $ADMIN_TOKEN" | jq -e '.status == "approved"' >/dev/null
+          docker exec hsvp-wg-easy-it wg show wg0 peers | grep -Fx "$PUB1"
+          echo "Isolated wg-easy peer provisioning and PHP enrollment/approval/config/suspend/delete end-to-end tests passed."
       - name: Log in to GitHub Container Registry
         if: github.event_name != 'pull_request'
         uses: docker/login-action@v3

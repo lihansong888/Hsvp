@@ -156,3 +156,60 @@ function hsvp_delete_device(PDO $pdo, string $id): string {
     $pdo->prepare('DELETE FROM devices WHERE id = ?')->execute([$id]);
     return 'deleted';
 }
+
+/**
+ * Approves a pending device, or enables a suspended one again. wg-easy reuses
+ * the peer that has the same public key, so both cases share one path.
+ *
+ * @return string 'approved', 'not_approvable', 'raced' or 'failed'
+ */
+function hsvp_approve_device(PDO $pdo, string $id): string {
+    $find = $pdo->prepare('SELECT * FROM devices WHERE id = ? AND status IN ("pending", "suspended") LIMIT 1');
+    $find->execute([$id]);
+    $device = $find->fetch(PDO::FETCH_ASSOC);
+    if (!$device) return 'not_approvable';
+    $previous = (string)$device['status'];
+
+    // Atomically reserve this approval so concurrent admin requests cannot
+    // disable a peer that another request has just approved.
+    $reserve = $pdo->prepare('UPDATE devices SET status = "provisioning", updated_at = ? WHERE id = ? AND status = ?');
+    $reserve->execute([gmdate('c'), $id, $previous]);
+    if ($reserve->rowCount() !== 1) return 'not_approvable';
+
+    $clientId = (int)($device['wg_client_id'] ?? 0);
+    try {
+        // Success is reported only after wg-easy has synced the real peer.
+        $provisioned = hsvp_create_device_peer(
+            (string)$device['display_name'],
+            (string)$device['public_key'],
+            (string)$device['id']
+        );
+        $clientId = $provisioned['wg_client_id'];
+        $update = $pdo->prepare('UPDATE devices
+            SET status = "approved", config_json = ?, wg_client_id = ?, updated_at = ?
+            WHERE id = ? AND status = "provisioning"');
+        $update->execute([
+            json_encode($provisioned['config'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR),
+            $clientId,
+            gmdate('c'),
+            $id,
+        ]);
+        if ($update->rowCount() === 1) return 'approved';
+        // The device was deleted in the meantime.
+        hsvp_set_device_peer_enabled($clientId, false);
+        return 'raced';
+    } catch (Throwable $e) {
+        error_log('HSVP device approval failed: ' . $e->getMessage());
+        // The peer may be enabled even if the response was lost.
+        if ($clientId > 0) {
+            try {
+                hsvp_set_device_peer_enabled($clientId, false);
+            } catch (Throwable $rollbackError) {
+                error_log('HSVP failed to disable peer after approval error: ' . $rollbackError->getMessage());
+            }
+        }
+        $reset = $pdo->prepare('UPDATE devices SET status = ?, updated_at = ? WHERE id = ? AND status = "provisioning"');
+        $reset->execute([$previous, gmdate('c'), $id]);
+        return 'failed';
+    }
+}

@@ -2,26 +2,15 @@
 declare(strict_types=1);
 
 $root = dirname(__DIR__, 2);
-$files = [
-    $root . '/backend/public/index.php',
-    $root . '/backend/public/admin.php',
+$source = file_get_contents($root . '/backend/lib/wg_easy.php');
+if (!is_string($source)) throw new RuntimeException('Cannot read approval source');
+$checks = [
+    'atomic reservation' => '/UPDATE devices SET status = "provisioning", updated_at = \\? WHERE id = \\? AND status = \\?/s',
+    'approval finalization' => '/SET status = "approved", config_json = \\?, wg_client_id = \\?, updated_at = \\?\\s+WHERE id = \\? AND status = "provisioning"/s',
+    'failure rollback' => '/UPDATE devices SET status = \\?, updated_at = \\? WHERE id = \\? AND status = "provisioning"/s',
 ];
-
-foreach ($files as $file) {
-    $source = file_get_contents($file);
-    if (!is_string($source)) {
-        throw new RuntimeException("Cannot read {$file}");
-    }
-    $checks = [
-        'atomic reservation' => '/UPDATE devices SET status = "provisioning", updated_at = \\? WHERE id = \\? AND status = "pending"/s',
-        'approval finalization' => '/SET status = "approved", config_json = \\?, wg_client_id = \\?, updated_at = \\?\\s+WHERE id = \\? AND status = "provisioning"/s',
-        'failure rollback' => '/UPDATE devices SET status = "pending", updated_at = \\? WHERE id = \\? AND status = "provisioning"/s',
-    ];
-    foreach ($checks as $label => $pattern) {
-        if (!preg_match($pattern, $source)) {
-            throw new RuntimeException("Missing {$label} transition in {$file}");
-        }
-    }
+foreach ($checks as $label => $pattern) {
+    if (!preg_match($pattern, $source)) throw new RuntimeException("Missing {$label} transition");
 }
 
 $db = new PDO('sqlite::memory:');

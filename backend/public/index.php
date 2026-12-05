@@ -154,58 +154,11 @@ if ($method === 'GET' && $route === '/admin/devices') {
 }
 
 if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/approve$#i', $route, $m)) {
-    $deviceQuery = $pdo->prepare('SELECT * FROM devices WHERE id = ? AND status = "pending" LIMIT 1');
-    $deviceQuery->execute([$m[1]]);
-    $device = $deviceQuery->fetch(PDO::FETCH_ASSOC);
-    if (!$device) reply(409, ['error'=>'device_not_pending']);
-
-    // Atomically reserve this approval so concurrent admin requests cannot
-    // disable a peer that another request has just approved.
-    $reserve = $pdo->prepare('UPDATE devices SET status = "provisioning", updated_at = ? WHERE id = ? AND status = "pending"');
-    $reserve->execute([gmdate('c'), $device['id']]);
-    if ($reserve->rowCount() !== 1) reply(409, ['error'=>'device_approval_in_progress']);
-
-    $provisioned = null;
-    try {
-        // wg-easy allocates addresses and PSK, persists the peer, and syncs
-        // the active WireGuard interface before this API returns success.
-        $provisioned = hsvp_create_device_peer(
-            (string)$device['display_name'],
-            (string)$device['public_key'],
-            (string)$device['id']
-        );
-        $encoded = json_encode(
-            $provisioned['config'],
-            JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR
-        );
-        $update = $pdo->prepare('UPDATE devices
-            SET status = "approved", config_json = ?, wg_client_id = ?, updated_at = ?
-            WHERE id = ? AND status = "provisioning"');
-        $update->execute([
-            $encoded,
-            $provisioned['wg_client_id'],
-            gmdate('c'),
-            $device['id'],
-        ]);
-
-        if ($update->rowCount() !== 1) {
-            hsvp_set_device_peer_enabled($provisioned['wg_client_id'], false);
-            reply(409, ['error'=>'device_approval_raced']);
-        }
-        reply(200, ['ok'=>true,'device_id'=>$device['id'],'status'=>'approved']);
-    } catch (Throwable $e) {
-        if (is_array($provisioned) && isset($provisioned['wg_client_id'])) {
-            try {
-                hsvp_set_device_peer_enabled((int)$provisioned['wg_client_id'], false);
-            } catch (Throwable $rollbackError) {
-                error_log('HSVP failed to disable an orphaned wg-easy peer after approval error: ' . $rollbackError->getMessage());
-            }
-        }
-        $reset = $pdo->prepare('UPDATE devices SET status = "pending", updated_at = ? WHERE id = ? AND status = "provisioning"');
-        $reset->execute([gmdate('c'), $device['id']]);
-        error_log('HSVP device approval failed: ' . $e->getMessage());
-        reply(502, ['error'=>'wireguard_provisioning_failed']);
-    }
+    $result = hsvp_approve_device($pdo, $m[1]);
+    if ($result === 'not_approvable') reply(409, ['error'=>'device_not_pending']);
+    if ($result === 'raced') reply(409, ['error'=>'device_approval_raced']);
+    if ($result === 'failed') reply(502, ['error'=>'wireguard_provisioning_failed']);
+    reply(200, ['ok'=>true,'device_id'=>$m[1],'status'=>'approved']);
 }
 
 if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/delete$#i', $route, $m)) {
@@ -215,14 +168,15 @@ if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/delete$#i
     reply(200, ['ok'=>true,'device_id'=>$m[1],'deleted'=>true]);
 }
 
-if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/(suspend|revoke)$#i', $route, $m)) {
-    $deviceQuery = $pdo->prepare('SELECT id, wg_client_id FROM devices WHERE id = ? LIMIT 1');
+if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/suspend$#i', $route, $m)) {
+    $deviceQuery = $pdo->prepare('SELECT status, wg_client_id FROM devices WHERE id = ? LIMIT 1');
     $deviceQuery->execute([$m[1]]);
     $device = $deviceQuery->fetch(PDO::FETCH_ASSOC);
     if (!$device) reply(404, ['error'=>'device_not_found']);
+    if ($device['status'] !== 'approved') reply(409, ['error'=>'device_not_approved']);
 
-    // Disable the real wg-easy peer first. If that fails, do not report a
-    // successful revocation or change the local authorization state.
+    // Disable the real wg-easy peer first. If that fails, do not report
+    // success or change the local authorization state.
     if (!empty($device['wg_client_id'])) {
         try {
             hsvp_set_device_peer_enabled((int)$device['wg_client_id'], false);
@@ -232,11 +186,10 @@ if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/(suspend|
         }
     }
 
-    $status = $m[2] === 'suspend' ? 'suspended' : 'revoked';
-    $update = $pdo->prepare('UPDATE devices SET status = ?, config_json = NULL, updated_at = ? WHERE id = ?');
-    $update->execute([$status, gmdate('c'), $m[1]]);
-    if ($update->rowCount() !== 1) reply(404, ['error'=>'device_not_found']);
-    reply(200, ['ok'=>true,'device_id'=>$m[1],'status'=>$status]);
+    $update = $pdo->prepare('UPDATE devices SET status = "suspended", config_json = NULL, updated_at = ? WHERE id = ? AND status = "approved"');
+    $update->execute([gmdate('c'), $m[1]]);
+    if ($update->rowCount() !== 1) reply(409, ['error'=>'device_not_approved']);
+    reply(200, ['ok'=>true,'device_id'=>$m[1],'status'=>'suspended']);
 }
 
 reply(404, ['error'=>'not_found']);

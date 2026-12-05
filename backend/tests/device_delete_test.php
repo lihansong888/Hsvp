@@ -1,7 +1,7 @@
 <?php
 declare(strict_types=1);
 
-/** Approve and delete against a fake wg-easy on loopback. */
+/** Approve, suspend, approve again and delete against a fake wg-easy on loopback. */
 
 $tempDir = sys_get_temp_dir() . '/hsvp-delete-test-' . bin2hex(random_bytes(6));
 if (!mkdir($tempDir, 0700, true)) throw new RuntimeException('Cannot create temporary test directory');
@@ -20,7 +20,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'PATCH') {
     return;
 }
 file_put_contents("$dir/enabled", '1');
-if (is_file("$dir/fail")) { http_response_code(503); echo '{"error":"boom"}'; return; }
+if (is_file("$dir/createfail")) { http_response_code(503); echo '{"error":"boom"}'; return; }
 echo json_encode(['client_id' => 7,
     'interface' => ['address' => '10.8.0.2/32', 'dns' => ['1.1.1.1']],
     'peer' => ['public_key' => 'k', 'preshared_key' => 'p', 'endpoint' => 'h:1',
@@ -100,12 +100,23 @@ try {
     unlink($tempDir . '/fail');
     expect($act($d, 'delete')[0] === 200 && $enabled() === '0' && $config($d) === 401, 'delete approved device');
 
+    $s = $enroll();
+    expect($act($s, 'approve')[0] === 200, 'approve before suspend');
+    expect($act($s, 'suspend')[0] === 200 && $enabled() === '0' && $config($s) === 403, 'suspend');
+    touch($tempDir . '/createfail');
+    expect($act($s, 'approve')[0] === 502, 'failed re-approval is reported');
+    expect($enabled() === '0' && $config($s) === 403, 'failed re-approval stays suspended');
+    expect($act($s, 'suspend')[0] === 409, 'suspended device cannot be suspended again');
+    unlink($tempDir . '/createfail');
+    expect($act($s, 'approve')[0] === 200 && $enabled() === '1' && $config($s) === 200, 'approve again');
+    expect($act($s, 'revoke')[0] === 404, 'revoke no longer exists');
+
     $removed = $enroll();
     expect($act($removed, 'approve')[0] === 200, 'approve second device');
     touch($tempDir . '/gone');
     expect($act($removed, 'delete')[0] === 200, 'delete when the wg-easy client is already gone');
 
-    echo "Approve and delete checks passed.\n";
+    echo "Approve, suspend and delete checks passed.\n";
 } finally {
     foreach ($servers as $server) { proc_terminate($server); proc_close($server); }
     foreach (glob($tempDir . '/*') ?: [] as $file) unlink($file);

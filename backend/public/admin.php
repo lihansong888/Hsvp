@@ -85,60 +85,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
     $id = (string)($_POST['device_id'] ?? '');
     $action = (string)($_POST['action'] ?? '');
     if ($action === 'approve') {
-        $find = $pdo->prepare('SELECT * FROM devices WHERE id = ? AND status = "pending" LIMIT 1');
+        $result = hsvp_approve_device($pdo, $id);
+        if ($result === 'approved') redirect_self();
+        $error = $result === 'failed'
+            ? 'WireGuard 服务端创建连接失败，设备状态未改变'
+            : '设备不存在或已经处理';
+    } elseif ($action === 'suspend') {
+        $find = $pdo->prepare('SELECT wg_client_id FROM devices WHERE id = ? AND status = "approved" LIMIT 1');
         $find->execute([$id]);
         $device = $find->fetch(PDO::FETCH_ASSOC);
-
         if (!$device) {
-            $error = '设备不存在或已经处理';
+            $error = '设备不存在或不是已授权状态';
         } else {
-            $reserve = $pdo->prepare('UPDATE devices SET status = "provisioning", updated_at = ? WHERE id = ? AND status = "pending"');
-            $reserve->execute([gmdate('c'), $id]);
-            if ($reserve->rowCount() !== 1) {
-                $error = '设备正在处理中，请稍后刷新';
-            } else {
-            $provisioned = null;
             try {
-                // Approval is complete only after wg-easy has created and synced
-                // the real WireGuard peer and returned its device parameters.
-                $provisioned = hsvp_create_device_peer(
-                    (string)$device['display_name'],
-                    (string)$device['public_key'],
-                    (string)$device['id']
-                );
-                $configJson = json_encode(
-                    $provisioned['config'],
-                    JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_THROW_ON_ERROR
-                );
+                if (!empty($device['wg_client_id'])) {
+                    hsvp_set_device_peer_enabled((int)$device['wg_client_id'], false);
+                }
                 $update = $pdo->prepare('UPDATE devices
-                    SET status = "approved", config_json = ?, wg_client_id = ?, updated_at = ?
-                    WHERE id = ? AND status = "provisioning"');
-                $update->execute([
-                    $configJson,
-                    $provisioned['wg_client_id'],
-                    gmdate('c'),
-                    $id,
-                ]);
-
-                if ($update->rowCount() === 1) {
-                    redirect_self();
-                }
-
-                hsvp_set_device_peer_enabled($provisioned['wg_client_id'], false);
-                $error = '设备状态已变化，未完成授权';
+                    SET status = "suspended", config_json = NULL, updated_at = ? WHERE id = ? AND status = "approved"');
+                $update->execute([gmdate('c'), $id]);
+                redirect_self();
             } catch (Throwable $e) {
-                if (is_array($provisioned) && isset($provisioned['wg_client_id'])) {
-                    try {
-                        hsvp_set_device_peer_enabled((int)$provisioned['wg_client_id'], false);
-                    } catch (Throwable $rollbackError) {
-                        error_log('HSVP failed to disable an orphaned peer after admin approval error: ' . $rollbackError->getMessage());
-                    }
-                }
-                $reset = $pdo->prepare('UPDATE devices SET status = "pending", updated_at = ? WHERE id = ? AND status = "provisioning"');
-                $reset->execute([gmdate('c'), $id]);
-                error_log('HSVP admin approval failed: ' . $e->getMessage());
-                $error = 'WireGuard 服务端创建连接失败，设备仍保持待审批状态';
-            }
+                error_log('HSVP admin peer disable failed: ' . $e->getMessage());
+                $error = 'WireGuard 服务端停用失败，设备授权状态未改变';
             }
         }
     } elseif ($action === 'delete') {
@@ -175,13 +144,15 @@ label{display:block;font-weight:600;margin-top:8px}.actions{display:flex;gap:8px
 <?php if($error!==''): ?><p style="color:#b42318"><?=h($error)?></p><?php endif; ?>
 <?php if(!$devices): ?><div class="card">当前没有设备记录。</div><?php endif; ?>
 <?php foreach($devices as $d): ?><section class="card">
-<div class="grid"><div><strong><?=h($d['display_name'])?></strong><p class="muted"><?=h($d['status'])?> · <?=h($d['created_at'])?></p><p>密钥指纹：<b><?=h($d['fingerprint'])?></b></p><p class="key">设备公钥：<?=h($d['public_key'])?></p></div>
+<div class="grid"><div><strong><?=h($d['display_name'])?></strong><p class="muted"><?=h(['pending'=>'待审批','provisioning'=>'处理中','approved'=>'已授权','suspended'=>'已停用','revoked'=>'已撤销'][$d['status']] ?? $d['status'])?> · <?=h($d['created_at'])?></p><p>密钥指纹：<b><?=h($d['fingerprint'])?></b></p><p class="key">设备公钥：<?=h($d['public_key'])?></p></div>
 <div><p>设备 ID</p><p class="key"><?=h($d['id'])?></p><p>平台：<?=h($d['platform'])?></p></div></div>
-<?php if($d['status']==='pending'): ?>
-<form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><button type="submit" name="action" value="approve">批准并自动创建连接</button></form>
-<p class="muted">批准后由 wg-easy 自动分配设备地址、生成预共享密钥并创建服务端连接。</p>
+<?php if(in_array($d['status'],['pending','suspended'],true)): ?>
+<form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><button type="submit" name="action" value="approve">批准</button></form>
+<?php endif; ?>
+<?php if($d['status']==='approved'): ?>
+<form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><button type="submit" name="action" value="suspend">停用</button></form>
 <?php endif; ?>
 <form method="post" class="actions"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><button class="danger" name="action" value="delete" onclick="return confirm('确定删除该设备？删除后它将无法连接')">删除</button></form>
 </section><?php endforeach; ?>
-<p class="muted">设备批准和删除会同步到 wg-easy 服务端。管理密钥仅保存在 PHP 服务端，不会下发到手机。</p>
+<p class="muted">设备批准、停用和删除会同步到 wg-easy 服务端。管理密钥仅保存在 PHP 服务端，不会下发到手机。</p>
 </main></html>
