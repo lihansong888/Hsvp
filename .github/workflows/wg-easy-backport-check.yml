@@ -274,8 +274,9 @@ jobs:
           printf '%s' "$CLIENT1_PRIVATE_KEY" > "$RUNNER_TEMP/hsvp-client.key"
           printf '%s' "$CLIENT_PSK" > "$RUNNER_TEMP/hsvp-client.psk"
           chmod 600 "$RUNNER_TEMP/hsvp-client.key" "$RUNNER_TEMP/hsvp-client.psk"
-          sudo install -m 600 "$RUNNER_TEMP/hsvp-client.key" /tmp/hsvp-ci-client.key
-          sudo install -m 600 "$RUNNER_TEMP/hsvp-client.psk" /tmp/hsvp-ci-client.psk
+          printf '%s' "$CLIENT1_PRIVATE_KEY" | sudo tee /tmp/hsvp-ci-client.key >/dev/null
+          printf '%s' "$CLIENT_PSK" | sudo tee /tmp/hsvp-ci-client.psk >/dev/null
+          sudo chmod 600 /tmp/hsvp-ci-client.key /tmp/hsvp-ci-client.psk
           echo "Creating host-side WireGuard test interface"
           sudo ip link add hsvp-ci0 type wireguard
           echo "Assigning test tunnel address: $CLIENT_ADDRESS"
