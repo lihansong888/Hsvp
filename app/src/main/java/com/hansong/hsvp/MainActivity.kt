@@ -26,7 +26,7 @@ import java.util.Locale
  * Simple, non-technical client UI for authorized access to a privately owned network.
  * Device provisioning is performed through the configured owner-operated management backend.
  */
-class MainActivity : Activity(), Tunnel {
+class MainActivity : Activity() {
     private lateinit var backend: GoBackend
     private lateinit var statusText: TextView
     private lateinit var detailText: TextView
@@ -62,15 +62,41 @@ class MainActivity : Activity(), Tunnel {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        backend = GoBackend(this)
+        backend = TunnelSession.backend(this)
+        connected = backend.getState(TunnelSession.tunnel) == Tunnel.State.UP
         renderHome()
         refreshProvisioning()
         handler.post(durationUpdater)
     }
 
+    override fun onStart() {
+        super.onStart()
+        TunnelSession.setStateListener { state ->
+            runOnUiThread { handleTunnelState(state) }
+        }
+        connected = backend.getState(TunnelSession.tunnel) == Tunnel.State.UP
+        refreshUiIfVisible()
+    }
+
+    override fun onStop() {
+        TunnelSession.setStateListener(null)
+        super.onStop()
+    }
+
     override fun onDestroy() {
         handler.removeCallbacks(durationUpdater)
         super.onDestroy()
+    }
+
+    private fun refreshUiIfVisible() {
+        if (::statusText.isInitialized && !showingSettings) refreshUi()
+    }
+
+    private fun handleTunnelState(newState: Tunnel.State) {
+        connected = newState == Tunnel.State.UP
+        if (connected && connectedAtMs == 0L) connectedAtMs = System.currentTimeMillis()
+        if (!connected) connectedAtMs = 0L
+        refreshUiIfVisible()
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
@@ -286,7 +312,7 @@ class MainActivity : Activity(), Tunnel {
                         if (showingSettings) renderSettings() else renderHome()
                     }
                     "suspended", "revoked" -> {
-                        try { backend.setState(this, Tunnel.State.DOWN, null) } catch (_: Exception) {}
+                        try { backend.setState(TunnelSession.tunnel, Tunnel.State.DOWN, null) } catch (_: Exception) {}
                         runOnUiThread {
                             connected = false
                             connectedAtMs = 0L
@@ -346,7 +372,7 @@ class MainActivity : Activity(), Tunnel {
         val config = tunnelConfig ?: return
         Thread {
             try {
-                backend.setState(this, Tunnel.State.UP, config)
+                backend.setState(TunnelSession.tunnel, Tunnel.State.UP, config)
                 runOnUiThread {
                     connected = true
                     if (connectedAtMs == 0L) connectedAtMs = System.currentTimeMillis()
@@ -365,7 +391,7 @@ class MainActivity : Activity(), Tunnel {
     private fun disconnect() {
         Thread {
             try {
-                backend.setState(this, Tunnel.State.DOWN, null)
+                backend.setState(TunnelSession.tunnel, Tunnel.State.DOWN, null)
             } catch (_: Exception) {
                 // The tunnel may already be down.
             }
@@ -402,14 +428,4 @@ class MainActivity : Activity(), Tunnel {
         detailText.text = "连接节点：私人网络节点\n设备授权：$authorization\n连接时长：$duration"
     }
 
-    override fun getName(): String = "hsvp-private-network"
-
-    override fun onStateChange(newState: Tunnel.State) {
-        runOnUiThread {
-            connected = newState == Tunnel.State.UP
-            if (connected && connectedAtMs == 0L) connectedAtMs = System.currentTimeMillis()
-            if (!connected) connectedAtMs = 0L
-            if (!showingSettings && ::statusText.isInitialized) refreshUi()
-        }
-    }
 }
