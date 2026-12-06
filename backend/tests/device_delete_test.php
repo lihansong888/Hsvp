@@ -74,6 +74,7 @@ try {
         'HSVP_ADMIN_TOKEN' => $admin,
         'HSVP_API_PREFIX' => '/api/v1',
         'HSVP_TEST_ALLOW_HTTP' => '1',
+        'HSVP_ENROLL_LIMIT' => '100',
         'HSVP_WG_EASY_API_URL' => 'http://127.0.0.1:' . $fakePort,
         'HSVP_WG_EASY_API_TOKEN' => str_repeat('a', 64),
     ]);
@@ -122,6 +123,23 @@ try {
     expect($act($removed, 'approve')[0] === 200, 'approve second device');
     touch($tempDir . '/gone');
     expect($act($removed, 'delete')[0] === 200, 'delete when the wg-easy client is already gone');
+
+    // A reinstalled app creates a new key; the same device hint links it to the old record.
+    $hint = bin2hex(random_bytes(32));
+    $withHint = fn(string $h): array => api_request($base, 'POST', '/device-enrollments',
+        ['public_key' => base64_encode(random_bytes(32)), 'device_hint' => $h]);
+    expect($withHint('not-a-hash')[0] === 422, 'invalid device hint is rejected');
+    [, $old] = $withHint($hint);
+    $stranger = $withHint(bin2hex(random_bytes(32)))[1];
+    expect($act($old, 'approve')[0] === 200 && $config($old) === 200, 'approve the original install');
+    [, $fresh] = $withHint($hint);
+    expect($act($stranger, 'replace')[0] === 409, 'a phone with no earlier record cannot replace');
+    expect($act($old, 'replace')[0] === 409, 'an approved device cannot replace');
+    expect($act($fresh, 'replace')[0] === 200, 'replace the old install');
+    expect($config($old) === 401 && $config($fresh) === 200 && $enabled() === '1', 'old install removed, new one works');
+    expect($act($fresh, 'replace')[0] === 409, 'nothing left to replace');
+    [, $a2] = $withHint($hint); [, $a3] = $withHint($hint);
+    expect($act($a3, 'replace')[0] === 409, 'ambiguous matches are not replaced');
 
     echo "Approve, suspend and delete checks passed.\n";
 } finally {

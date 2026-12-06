@@ -34,6 +34,9 @@ function admin_db(): PDO {
     if (!in_array('note', array_column($columns, 'name'), true)) {
         $pdo->exec('ALTER TABLE devices ADD COLUMN note TEXT NOT NULL DEFAULT ""');
     }
+    if (!in_array('device_hint', array_column($columns, 'name'), true)) {
+        $pdo->exec('ALTER TABLE devices ADD COLUMN device_hint TEXT NOT NULL DEFAULT ""');
+    }
     if (!in_array('owner_name', array_column($columns, 'name'), true)) {
         $pdo->exec('ALTER TABLE devices ADD COLUMN owner_name TEXT NOT NULL DEFAULT ""');
     }
@@ -103,6 +106,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && !isset($_POST['logout'])) {
         $note = preg_match('/^.{0,60}/u', $note, $m) ? $m[0] : '';
         $pdo->prepare('UPDATE devices SET note = ? WHERE id = ?')->execute([$note, $id]);
         redirect_self();
+    } elseif ($action === 'replace') {
+        $result = hsvp_replace_device($pdo, $id);
+        if ($result === 'replaced') redirect_self();
+        $error = ['failed'=>'WireGuard 服务端创建连接失败，设备状态未改变',
+            'old_kept'=>'新设备已批准，但旧记录未能删除，请手动删除'][$result] ?? '无法替换：需要刚好有一条旧记录';
     } elseif ($action === 'approve') {
         $result = hsvp_approve_device($pdo, $id);
         if ($result === 'approved') redirect_self();
@@ -165,6 +173,11 @@ label{display:block;font-weight:600;margin-top:8px}.actions{display:flex;gap:8px
 <?php foreach($devices as $d): ?><section class="card">
 <div class="grid"><div><?php $platformName = ['android'=>'Android','windows'=>'Windows'][$d['platform']] ?? $d['platform']; ?><strong><?=h($d['note'] !== '' ? $d['note'] : ($d['owner_name'] !== '' ? $d['owner_name'] : $d['display_name']))?></strong><p class="muted"><?=h(implode(' · ', array_filter([$d['note'] !== '' ? $d['owner_name'] : '', $platformName, $d['display_name']], 'strlen')))?></p><p class="muted"><?=h(['pending'=>'待审批','provisioning'=>'处理中','approved'=>'已授权','suspended'=>'已停用','revoked'=>'已撤销'][$d['status']] ?? $d['status'])?> · <?=h($d['created_at'])?></p><p>密钥指纹：<b><?=h($d['fingerprint'])?></b></p><p class="key">设备公钥：<?=h($d['public_key'])?></p></div>
 <div><p>设备 ID</p><p class="key"><?=h($d['id'])?></p></div></div>
+<?php if($d['status']==='pending'): $same = hsvp_matching_devices($pdo, $d['id']); if($same): ?>
+<p style="color:#b45309">这部手机已有 <?=count($same)?> 条记录（可能是重装 App）：</p>
+<?php foreach($same as $o): ?><p class="muted"><?=h(($o['note'] !== '' ? $o['note'] : ($o['owner_name'] !== '' ? $o['owner_name'] : $o['display_name'])) . ' · ' . $o['display_name'] . ' · 指纹 ' . $o['fingerprint'] . ' · ' . ['pending'=>'待审批','provisioning'=>'处理中','approved'=>'已授权','suspended'=>'已停用','revoked'=>'已撤销'][$o['status']] . ' · 登记于 ' . $o['created_at'])?></p><?php endforeach; ?>
+<?php if(count($same)===1): ?><form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><button type="submit" name="action" value="replace" onclick="return confirm('批准这台设备，并删除上面那条旧记录？')">批准并替换旧的</button></form><?php endif; ?>
+<?php endif; endif; ?>
 <form method="post" class="actions"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><input name="note" maxlength="60" value="<?=h($d['note'])?>" placeholder="备注，例如：爸爸的手机" style="flex:1;min-width:0"><button type="submit" name="action" value="note">保存备注</button></form>
 <?php if(in_array($d['status'],['pending','suspended'],true)): ?>
 <form method="post"><input type="hidden" name="csrf" value="<?=h($_SESSION['csrf'])?>"><input type="hidden" name="device_id" value="<?=h($d['id'])?>"><button type="submit" name="action" value="approve">批准</button></form>

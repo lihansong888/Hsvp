@@ -57,6 +57,12 @@ function db(): PDO {
     if (!in_array('wg_client_id', array_column($columns, 'name'), true)) {
         $pdo->exec('ALTER TABLE devices ADD COLUMN wg_client_id INTEGER');
     }
+    if (!in_array('note', array_column($columns, 'name'), true)) {
+        $pdo->exec('ALTER TABLE devices ADD COLUMN note TEXT NOT NULL DEFAULT ""');
+    }
+    if (!in_array('device_hint', array_column($columns, 'name'), true)) {
+        $pdo->exec('ALTER TABLE devices ADD COLUMN device_hint TEXT NOT NULL DEFAULT ""');
+    }
     if (!in_array('owner_name', array_column($columns, 'name'), true)) {
         $pdo->exec('ALTER TABLE devices ADD COLUMN owner_name TEXT NOT NULL DEFAULT ""');
     }
@@ -104,9 +110,12 @@ if ($method === 'POST' && $route === '/device-enrollments') {
     $platform = (string)($in['platform'] ?? 'android');
     // Optional so that already released clients can still enroll.
     $owner = trim((string)($in['owner_name'] ?? ''));
+    // Hash of a per-phone identifier that survives reinstalling the app.
+    $hint = strtolower(trim((string)($in['device_hint'] ?? '')));
     if (!wireguard_key($publicKey)
         || !one_line($name, 80) || !in_array($platform, ['android', 'windows'], true)
-        || !preg_match('/^[^\\p{C}]{0,20}$/u', $owner)) {
+        || !preg_match('/^[^\\p{C}]{0,20}$/u', $owner)
+        || !preg_match('/^([0-9a-f]{64})?$/', $hint)) {
         reply(422, ['error'=>'invalid_enrollment_data']);
     }
     $duplicate = $pdo->prepare('SELECT id FROM devices WHERE public_key = ? LIMIT 1');
@@ -116,7 +125,7 @@ if ($method === 'POST' && $route === '/device-enrollments') {
     $fingerprint = strtoupper(substr(hash('sha256', $publicKey), 0, 16));
     // Limit anonymous requests: 10 per address per hour, 50 waiting in total.
     if ((int)$pdo->query('SELECT COUNT(*) FROM devices WHERE status = "pending"')->fetchColumn() >= 50
-        || !hsvp_take_attempt($pdo, 'enroll', 10, 3600)) {
+        || !hsvp_take_attempt($pdo, 'enroll', (int)(getenv('HSVP_ENROLL_LIMIT') ?: 10), 3600)) {
         reply(429, ['error'=>'too_many_requests']);
     }
 
@@ -124,10 +133,10 @@ if ($method === 'POST' && $route === '/device-enrollments') {
     $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
     $now = gmdate('c');
     $stmt = $pdo->prepare('INSERT INTO devices
-        (id,public_key,fingerprint,display_name,owner_name,platform,token_hash,status,created_at,updated_at)
-        VALUES (?,?,?,?,?,?,?, "pending", ?, ?)');
+        (id,public_key,fingerprint,display_name,owner_name,device_hint,platform,token_hash,status,created_at,updated_at)
+        VALUES (?,?,?,?,?,?,?,?, "pending", ?, ?)');
     try {
-        $stmt->execute([$id,$publicKey,$fingerprint,$name,$owner,$platform,hash('sha256',$token),$now,$now]);
+        $stmt->execute([$id,$publicKey,$fingerprint,$name,$owner,$hint,$platform,hash('sha256',$token),$now,$now]);
     } catch (Throwable $e) {
         reply(409, ['error'=>'device_already_registered_or_storage_error']);
     }
@@ -171,6 +180,15 @@ if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/approve$#
     if ($result === 'raced') reply(409, ['error'=>'device_approval_raced']);
     if ($result === 'failed') reply(502, ['error'=>'wireguard_provisioning_failed']);
     reply(200, ['ok'=>true,'device_id'=>$m[1],'status'=>'approved']);
+}
+
+if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/replace$#i', $route, $m)) {
+    $result = hsvp_replace_device($pdo, $m[1]);
+    if ($result === 'not_replaceable') reply(409, ['error'=>'no_unique_previous_device']);
+    if ($result === 'raced') reply(409, ['error'=>'device_approval_raced']);
+    if ($result === 'failed') reply(502, ['error'=>'wireguard_provisioning_failed']);
+    if ($result === 'old_kept') reply(502, ['error'=>'approved_but_previous_device_not_removed']);
+    reply(200, ['ok'=>true,'device_id'=>$m[1],'status'=>'approved','replaced'=>true]);
 }
 
 if ($method === 'POST' && preg_match('#^/admin/devices/([0-9a-f-]{36})/delete$#i', $route, $m)) {

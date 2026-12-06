@@ -87,9 +87,7 @@ class DeviceSecurityInstrumentedTest {
         pskBytes.fill(0)
     }
     @Test
-    fun mainActivityLaunchesIntoSimpleHomeOnceTheOwnerIsNamed() {
-        context.getSharedPreferences(MainActivity.USER_PREFS, Context.MODE_PRIVATE)
-            .edit().putString(MainActivity.KEY_OWNER_NAME, "test owner").commit()
+    fun mainActivityLaunchesIntoSimpleHomeWhenBackendIsNotConfigured() {
         val scenario = ActivityScenario.launch(MainActivity::class.java)
         try {
             scenario.onActivity { activity ->

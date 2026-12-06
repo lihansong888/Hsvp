@@ -27,13 +27,13 @@ internal class ProvisioningApiClient(baseUrl: String) {
         publicKey: String,
         fingerprint: String,
         displayName: String,
-        ownerName: String
+        deviceHint: String
     ): Enrollment {
         val request = JSONObject()
             .put("public_key", publicKey)
             .put("device_fingerprint", fingerprint)
             .put("display_name", displayName)
-            .put("owner_name", ownerName)
+            .put("device_hint", deviceHint)
             .put("platform", "android")
         val response = request("POST", "/device-enrollments", null, request)
         return Enrollment(

@@ -7,15 +7,14 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.net.VpnService
 import android.os.Build
+import android.provider.Settings
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.text.InputFilter
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
-import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -39,7 +38,6 @@ class MainActivity : Activity() {
     private var connected = false
     private var connectedAtMs: Long = 0L
     private var showingSettings = false
-    private var showingNameEntry = false
     private var provisioningStatus = "后台服务尚未配置"
     private var deviceFingerprint: String? = null
     @Volatile private var provisioningInFlight = false
@@ -62,9 +60,6 @@ class MainActivity : Activity() {
 
     companion object {
         private const val REQUEST_VPN_PERMISSION = 4102
-        internal const val USER_PREFS = "hsvp_user"
-        internal const val KEY_OWNER_NAME = "owner_name"
-        private const val MAX_NAME_LENGTH = 20
         private const val COLOR_PRIMARY = 0xFF176B45.toInt()
         private const val COLOR_TEXT = 0xFF17211B.toInt()
         private const val COLOR_MUTED = 0xFF68756D.toInt()
@@ -280,48 +275,13 @@ class MainActivity : Activity() {
         setPage(page)
     }
 
-    private fun ownerName(): String =
-        getSharedPreferences(USER_PREFS, MODE_PRIVATE).getString(KEY_OWNER_NAME, "").orEmpty()
-
-    /** A new installation must say who it belongs to before it registers. */
-    private fun needsOwnerName(): Boolean =
-        BuildConfig.HSVP_API_BASE_URL.isNotBlank() &&
-            ProvisioningTokenStore(this).readDeviceId().isNullOrBlank() &&
-            ownerName().isBlank()
-
-    private fun renderNameEntry() {
-        showingNameEntry = true
-        val page = basePage()
-        page.addView(text("HS飞速", 27f, COLOR_TEXT, true))
-        addGap(page, 24)
-        page.addView(text("请填写使用者名字", 17f, COLOR_TEXT, true))
-        addGap(page, 8)
-        page.addView(text("管理员靠它识别您的设备，例如：张三的手机", 13f, COLOR_MUTED))
-        addGap(page, 12)
-        val input = EditText(this).apply {
-            hint = "您的名字"
-            setSingleLine(true)
-            filters = arrayOf(InputFilter.LengthFilter(MAX_NAME_LENGTH))
-        }
-        page.addView(input, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ))
-        addGap(page, 18)
-        page.addView(makeButton("提交登记", true) {
-            val name = input.text.toString().trim()
-            if (name.isEmpty()) {
-                input.error = "名字不能为空"
-            } else {
-                getSharedPreferences(USER_PREFS, MODE_PRIVATE)
-                    .edit().putString(KEY_OWNER_NAME, name).apply()
-                showingNameEntry = false
-                renderHome()
-                refreshProvisioning()
-            }
-        }, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
-        ))
-        setPage(page)
+    /** Hash of a per-phone identifier that survives reinstalling, so the admin can spot a reinstall. */
+    private fun deviceHint(): String {
+        val id = Settings.Secure.getString(contentResolver, Settings.Secure.ANDROID_ID).orEmpty()
+        if (id.isBlank()) return ""
+        return java.security.MessageDigest.getInstance("SHA-256")
+            .digest("hsvp:$id".toByteArray())
+            .joinToString("") { "%02x".format(it) }
     }
 
     /** Shows the same fingerprint as the admin console so requests can be matched. */
@@ -361,11 +321,6 @@ class MainActivity : Activity() {
             if (!showingSettings) renderHome() else renderSettings()
             return
         }
-        if (needsOwnerName()) {
-            // Redrawing on every periodic check would erase what is being typed.
-            if (!showingNameEntry) renderNameEntry()
-            return
-        }
         if (provisioningInFlight) return
         provisioningInFlight = true
         lastProvisioningCheckMs = System.currentTimeMillis()
@@ -383,7 +338,7 @@ class MainActivity : Activity() {
                 val savedToken = tokenStore.read()
                 val savedDeviceId = tokenStore.readDeviceId()
                 val enrollment = if (savedToken.isNullOrBlank() || savedDeviceId.isNullOrBlank()) {
-                    api.enroll(identity.publicKey, identity.fingerprint, deviceDisplayName(), ownerName())
+                    api.enroll(identity.publicKey, identity.fingerprint, deviceDisplayName(), deviceHint())
                 } else null
                 val token: String = enrollment?.deviceToken ?: savedToken!!
                 val deviceId: String = enrollment?.deviceId ?: savedDeviceId!!

@@ -239,3 +239,34 @@ function hsvp_clear_attempts(PDO $pdo, string $bucket): void {
     $pdo->prepare('DELETE FROM attempts WHERE bucket = ? AND ip = ?')
         ->execute([$bucket, (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown')]);
 }
+
+/**
+ * Other records that come from the same phone (same device hint), oldest first.
+ * Used to recognise a reinstalled app, which creates a new key and a new record.
+ */
+function hsvp_matching_devices(PDO $pdo, string $id): array {
+    $q = $pdo->prepare('SELECT o.id, o.fingerprint, o.display_name, o.owner_name, o.note, o.status, o.created_at
+        FROM devices o JOIN devices n ON n.device_hint = o.device_hint
+        WHERE n.id = ? AND n.device_hint <> "" AND o.id <> n.id
+        ORDER BY o.created_at');
+    $q->execute([$id]);
+    return $q->fetchAll(PDO::FETCH_ASSOC);
+}
+
+/**
+ * Approves a pending device and removes the one earlier record from the same phone.
+ * The new device is approved first, so the user is never left without access.
+ *
+ * @return string 'replaced', 'not_replaceable', 'raced', 'failed' or 'old_kept'
+ */
+function hsvp_replace_device(PDO $pdo, string $id): string {
+    $status = $pdo->prepare('SELECT status FROM devices WHERE id = ?');
+    $status->execute([$id]);
+    $matches = hsvp_matching_devices($pdo, $id);
+    if ($status->fetchColumn() !== 'pending' || count($matches) !== 1) return 'not_replaceable';
+
+    $result = hsvp_approve_device($pdo, $id);
+    if ($result === 'not_approvable') return 'not_replaceable';
+    if ($result !== 'approved') return $result;
+    return hsvp_delete_device($pdo, (string)$matches[0]['id']) === 'deleted' ? 'replaced' : 'old_kept';
+}
