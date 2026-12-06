@@ -4,6 +4,9 @@ plugins {
 }
 
 val hsvpApiBaseUrl = providers.gradleProperty("hsvpApiBaseUrl").orElse("").get()
+// Release signing material is supplied by the build environment, never committed.
+val hsvpKeystoreFile = providers.environmentVariable("HSVP_KEYSTORE_FILE").orNull
+val hsvpKeystorePassword = providers.environmentVariable("HSVP_KEYSTORE_PASSWORD").orNull
 
 android {
     namespace = "com.hansong.hsvp"
@@ -17,6 +20,25 @@ android {
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "HSVP_API_BASE_URL", "\"${hsvpApiBaseUrl}\"")
+    }
+
+    signingConfigs {
+        if (hsvpKeystoreFile != null && hsvpKeystorePassword != null) {
+            create("release") {
+                storeFile = file(hsvpKeystoreFile)
+                storeType = "pkcs12"
+                storePassword = hsvpKeystorePassword
+                keyAlias = "hsvp"
+                keyPassword = hsvpKeystorePassword
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.findByName("release")
+        }
     }
 
     buildFeatures {

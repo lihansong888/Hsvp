@@ -85,15 +85,25 @@ jobs:
             https://*/api/v1) ;;
             *) echo "Provide workflow input api_base_url (HTTPS URL ending in /api/v1) before building an installable APK"; exit 1 ;;
           esac
-      - name: Build one-click debug APK
+      - name: Build signed release APK
         if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
         env:
           HSVP_API_BASE_URL: ${{ inputs.api_base_url || secrets.HSVP_API_BASE_URL || vars.HSVP_API_BASE_URL || 'https://vpn.lihansong.top/hsvp/api/v1' }}
-        run: gradle :app:assembleDebug -PhsvpApiBaseUrl="$HSVP_API_BASE_URL"
-      - name: Upload one-click APK
+          HSVP_KEYSTORE_BASE64: ${{ secrets.HSVP_KEYSTORE_BASE64 }}
+          HSVP_KEYSTORE_PASSWORD: ${{ secrets.HSVP_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$HSVP_KEYSTORE_BASE64" ] || [ -z "$HSVP_KEYSTORE_PASSWORD" ]; then
+            echo "Add the repository secrets HSVP_KEYSTORE_BASE64 and HSVP_KEYSTORE_PASSWORD first"
+            exit 1
+          fi
+          export HSVP_KEYSTORE_FILE="$RUNNER_TEMP/hsvp.p12"
+          trap 'rm -f "$HSVP_KEYSTORE_FILE"' EXIT
+          printf '%s' "$HSVP_KEYSTORE_BASE64" | base64 -d > "$HSVP_KEYSTORE_FILE"
+          gradle :app:assembleRelease --no-daemon -PhsvpApiBaseUrl="$HSVP_API_BASE_URL"
+      - name: Upload signed APK
         if: github.event_name == 'workflow_dispatch' || github.event_name == 'push'
         uses: actions/upload-artifact@v4
         with:
-          name: HS飞速-Android-debug
-          path: app/build/outputs/apk/debug/app-debug.apk
-
+          name: HS飞速-Android
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
