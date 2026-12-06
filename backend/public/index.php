@@ -114,6 +114,12 @@ if ($method === 'POST' && $route === '/device-enrollments') {
     if ($duplicate->fetchColumn()) reply(409, ['error'=>'public_key_already_registered']);
     // Derive the displayed key fingerprint server-side; never trust a client label.
     $fingerprint = strtoupper(substr(hash('sha256', $publicKey), 0, 16));
+    // Limit anonymous requests: 10 per address per hour, 50 waiting in total.
+    if ((int)$pdo->query('SELECT COUNT(*) FROM devices WHERE status = "pending"')->fetchColumn() >= 50
+        || !hsvp_take_attempt($pdo, 'enroll', 10, 3600)) {
+        reply(429, ['error'=>'too_many_requests']);
+    }
+
     $id = uuid();
     $token = rtrim(strtr(base64_encode(random_bytes(32)), '+/', '-_'), '=');
     $now = gmdate('c');

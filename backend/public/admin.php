@@ -61,13 +61,20 @@ if (isset($_POST['logout'])) {
 
 if (empty($_SESSION['hsvp_admin'])) {
     if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['password'])) {
-        if (hash_equals($adminPassword, (string)$_POST['password'])) {
+        // 5 tries per address in 15 minutes; a successful login resets the count.
+        $loginDb = admin_db();
+        if (!hsvp_take_attempt($loginDb, 'login', 5, 900)) {
+            http_response_code(429);
+            $error = '尝试次数过多，请 15 分钟后再试';
+        } elseif (hash_equals($adminPassword, (string)$_POST['password'])) {
+            hsvp_clear_attempts($loginDb, 'login');
             session_regenerate_id(true);
             $_SESSION['hsvp_admin'] = true;
             $_SESSION['csrf'] = bin2hex(random_bytes(32));
             redirect_self();
+        } else {
+            $error = '密码不正确';
         }
-        $error = '密码不正确';
     }
     ?><!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <title>HS飞速管理后台</title><style>

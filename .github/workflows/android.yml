@@ -41,6 +41,8 @@ jobs:
         run: php backend/tests/device_api_test.php
       - name: Test device approval and deletion
         run: php backend/tests/device_delete_test.php
+      - name: Test attempt limits
+        run: php backend/tests/rate_limit_test.php
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:

@@ -213,3 +213,29 @@ function hsvp_approve_device(PDO $pdo, string $id): string {
         return 'failed';
     }
 }
+
+/**
+ * Sliding-window limit per client address. Records the attempt and returns true
+ * if it is allowed. Refused attempts are not recorded, so a lock always expires.
+ */
+function hsvp_take_attempt(PDO $pdo, string $bucket, int $max, int $window): bool {
+    $ip = (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown');
+    $pdo->exec('PRAGMA busy_timeout = 5000');
+    $pdo->exec('CREATE TABLE IF NOT EXISTS attempts (bucket TEXT NOT NULL, ip TEXT NOT NULL, at INTEGER NOT NULL)');
+    // Take the write lock first so parallel requests cannot all pass the count.
+    $pdo->exec('BEGIN IMMEDIATE');
+    $pdo->prepare('DELETE FROM attempts WHERE bucket = ? AND at <= ?')->execute([$bucket, time() - $window]);
+    $count = $pdo->prepare('SELECT COUNT(*) FROM attempts WHERE bucket = ? AND ip = ?');
+    $count->execute([$bucket, $ip]);
+    $allowed = (int)$count->fetchColumn() < $max;
+    if ($allowed) {
+        $pdo->prepare('INSERT INTO attempts (bucket, ip, at) VALUES (?, ?, ?)')->execute([$bucket, $ip, time()]);
+    }
+    $pdo->exec('COMMIT');
+    return $allowed;
+}
+
+function hsvp_clear_attempts(PDO $pdo, string $bucket): void {
+    $pdo->prepare('DELETE FROM attempts WHERE bucket = ? AND ip = ?')
+        ->execute([$bucket, (string)($_SERVER['REMOTE_ADDR'] ?? 'unknown')]);
+}
