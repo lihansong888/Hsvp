@@ -43,6 +43,9 @@ internal class DeviceTunnelConfig(private val keyStore: DeviceKeyStore) {
             appendLine("[Interface]")
             appendLine("PrivateKey = $privateKey")
             appendLine("Address = ${provisioning.interfaceAddress}")
+            // Authorization checks must reach the backend even after the server
+            // has disabled this peer, so this app stays outside its own tunnel.
+            appendLine("ExcludedApplications = ${BuildConfig.APPLICATION_ID}")
             if (provisioning.dnsServers.isNotEmpty()) {
                 appendLine("DNS = ${provisioning.dnsServers.joinToString(", ")}")
             }

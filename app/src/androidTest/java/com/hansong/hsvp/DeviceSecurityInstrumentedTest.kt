@@ -83,6 +83,7 @@ class DeviceSecurityInstrumentedTest {
         )
 
         assertNotNull(config)
+        assertTrue(config.`interface`.excludedApplications.contains(context.packageName))
         pskBytes.fill(0)
     }
     @Test

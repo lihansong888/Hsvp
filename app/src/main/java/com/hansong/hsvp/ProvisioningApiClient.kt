@@ -3,6 +3,7 @@ package com.hansong.hsvp
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.Proxy
 import java.net.URL
 
 /**
@@ -76,7 +77,10 @@ internal class ProvisioningApiClient(baseUrl: String) {
         token: String?,
         payload: JSONObject?
     ): JSONObject {
-        val connection = (URL(base + path).openConnection() as HttpURLConnection).apply {
+        // Connect directly: ignore system HTTP proxies and never follow redirects,
+        // so the device token only goes to the configured backend.
+        val connection = (URL(base + path).openConnection(Proxy.NO_PROXY) as HttpURLConnection).apply {
+            instanceFollowRedirects = false
             requestMethod = method
             connectTimeout = 12_000
             readTimeout = 12_000
