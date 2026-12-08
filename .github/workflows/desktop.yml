@@ -1,0 +1,52 @@
+name: Desktop CI
+
+on:
+  push:
+    branches: [ main, claude/desktop-client ]
+    paths: [ 'desktop/**', '.github/workflows/desktop.yml' ]
+  pull_request:
+    branches: [ main ]
+    paths: [ 'desktop/**' ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hsvp-desktop-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24'
+      - name: Vet and test
+        run: |
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test ./...
+      - name: Check against the real backend
+        run: |
+          go build -o /tmp/hsvp .
+          HSVP_DESKTOP_BIN=/tmp/hsvp php ../backend/tests/desktop_client_test.php
+      - name: Build all platforms
+        run: |
+          mkdir -p dist
+          build() { GOOS=$1 GOARCH=$2 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "dist/$3" .; }
+          build windows amd64 HSVP-Windows.exe
+          build darwin arm64 HSVP-macOS-AppleSilicon
+          build darwin amd64 HSVP-macOS-Intel
+          build linux amd64 HSVP-Linux
+          (cd dist && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HS飞速-电脑版
+          path: desktop/dist/*
+          if-no-files-found: error

@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>HS飞速</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f7f5;--fg:#13201a;--card:#fff;--muted:#5b6b62;--green:#16a34a;--red:#dc2626;--amber:#d97706}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1713;--fg:#e8f1ec;--card:#18231d;--muted:#93a69b}}
+body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
+main{width:min(380px,90vw);background:var(--card);border-radius:20px;padding:32px 24px;text-align:center;box-shadow:0 8px 30px #0002}
+h1{margin:0 0 4px;font-size:22px}
+.name,.fp{color:var(--muted);font-size:13px;word-break:break-all}
+#dot{width:84px;height:84px;border-radius:50%;margin:24px auto 12px;background:var(--amber)}
+#dot.on{background:var(--green)}#dot.bad{background:var(--red)}
+#msg{font-size:18px;margin-bottom:20px;min-height:28px}
+button{font:inherit;border:0;border-radius:12px;padding:12px 28px;background:var(--green);color:#fff;cursor:pointer}
+button.alt{background:var(--red)}
+button[hidden]{display:none}
+</style>
+</head>
+<body>
+<main>
+<h1>HS飞速</h1>
+<div class="name" id="name"></div>
+<div id="dot"></div>
+<div id="msg">正在检查…</div>
+<button id="main" hidden></button>
+<div class="fp" style="margin-top:20px">设备指纹 <span id="fp">-</span></div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let phase="",busy=false;
+function render(s){
+  phase=s.phase;
+  $("name").textContent=s.name||"";
+  $("fp").textContent=s.fingerprint||"-";
+  $("msg").textContent=s.message||"";
+  $("dot").className=s.phase==="on"?"on":(s.phase==="blocked"||s.phase==="removed"||s.phase==="error")?"bad":"";
+  const b=$("main");
+  b.className="";
+  if(s.phase==="ready"||(s.phase==="error"&&false)){b.textContent="连接";b.hidden=false}
+  else if(s.phase==="on"){b.textContent="断开";b.className="alt";b.hidden=false}
+  else if(s.phase==="removed"){b.textContent="重新登记";b.hidden=false}
+  else b.hidden=true;
+}
+async function call(path){
+  if(busy)return;busy=true;$("main").disabled=true;
+  try{const r=await fetch(path,{method:"POST",headers:{"X-HSVP":"1"}});if(r.ok)render(await r.json())}
+  finally{busy=false;$("main").disabled=false}
+}
+$("main").onclick=()=>call(phase==="on"?"/api/disconnect":phase==="removed"?"/api/reset":"/api/connect");
+async function poll(){
+  try{const r=await fetch("/api/state");if(r.ok&&!busy)render(await r.json())}catch(e){}
+}
+poll();setInterval(poll,3000);
+</script>
+</body>
+</html>
