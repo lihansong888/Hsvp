@@ -18,8 +18,8 @@ func runWindow(link string) bool {
 		DataPath:  filepath.Join(data, "HSVP", "webview"),
 		WindowOptions: webview2.WindowOptions{
 			Title:  "HS飞速",
-			Width:  420,
-			Height: 600,
+			Width:  560,
+			Height: 720,
 			Center: true,
 		},
 	})

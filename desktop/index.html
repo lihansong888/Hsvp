@@ -5,41 +5,50 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>HS飞速</title>
 <style>
-:root{color-scheme:light dark;--bg:#f4f7f5;--fg:#13201a;--card:#fff;--muted:#5b6b62;--green:#16a34a;--red:#dc2626;--amber:#d97706}
-@media (prefers-color-scheme:dark){:root{--bg:#0f1713;--fg:#e8f1ec;--card:#18231d;--muted:#93a69b}}
-body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,"PingFang SC","Microsoft YaHei",sans-serif}
-main{width:min(380px,90vw);background:var(--card);border-radius:20px;padding:32px 24px;text-align:center;box-shadow:0 8px 30px #0002}
-h1{margin:0 0 4px;font-size:22px}
-.name,.fp{color:var(--muted);font-size:13px;word-break:break-all}
-#dot{width:84px;height:84px;border-radius:50%;margin:24px auto 12px;background:var(--amber)}
-#dot.on{background:var(--green)}#dot.bad{background:var(--red)}
-#msg{font-size:18px;margin-bottom:20px;min-height:28px}
-button{font:inherit;border:0;border-radius:12px;padding:12px 28px;background:var(--green);color:#fff;cursor:pointer}
-button.alt{background:var(--red)}
+:root{color-scheme:light dark;--bg:#f3f3f3;--fg:#1b1b1b;--card:#fff;--line:#e2e2e2;--muted:#6b6b6b;--green:#16a34a;--red:#dc2626;--amber:#d97706;--accent:#176b45}
+@media (prefers-color-scheme:dark){:root{--bg:#202020;--fg:#f0f0f0;--card:#2b2b2b;--line:#3a3a3a;--muted:#a0a0a0}}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 "Segoe UI",system-ui,"PingFang SC","Microsoft YaHei",sans-serif;overflow-y:auto}
+header{background:var(--accent);color:#fff;padding:14px 20px;font-size:16px;font-weight:600}
+main{padding:16px 20px 24px;max-width:640px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 16px}
+.row{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row .k{flex:0 0 84px;color:var(--muted)}
+.row .v{flex:1;word-break:break-all}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:var(--amber);vertical-align:middle}
+.dot.on{background:var(--green)}.dot.bad{background:var(--red)}
+button{margin-top:16px;font:inherit;font-weight:600;border:0;border-radius:6px;padding:10px 28px;background:var(--accent);color:#fff;cursor:pointer}
+button.alt{background:#b42318}
+button:disabled{opacity:.6}
 button[hidden]{display:none}
+.hint{margin-top:14px;color:var(--muted);font-size:12px}
 </style>
 </head>
 <body>
+<header>HS飞速</header>
 <main>
-<h1>HS飞速</h1>
-<div class="name" id="name"></div>
-<div id="dot"></div>
-<div id="msg">正在检查…</div>
+<div class="card">
+<div class="row"><span class="k">状态</span><span class="v"><span class="dot" id="dot"></span><span id="msg">正在检查…</span></span></div>
+<div class="row"><span class="k">设备</span><span class="v" id="name">-</span></div>
+<div class="row"><span class="k">设备指纹</span><span class="v" id="fp">-</span></div>
+</div>
 <button id="main" hidden></button>
-<div class="fp" style="margin-top:20px">设备指纹 <span id="fp">-</span></div>
+<div class="hint">关闭此窗口会断开连接。</div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
 let phase="",busy=false;
 function render(s){
   phase=s.phase;
-  $("name").textContent=s.name||"";
+  $("name").textContent=s.name||"-";
   $("fp").textContent=s.fingerprint||"-";
   $("msg").textContent=s.message||"";
-  $("dot").className=s.phase==="on"?"on":(s.phase==="blocked"||s.phase==="removed"||s.phase==="error")?"bad":"";
+  $("dot").className="dot "+(s.phase==="on"?"on":(s.phase==="blocked"||s.phase==="removed"||s.phase==="error")?"bad":"");
   const b=$("main");
   b.className="";
-  if(s.phase==="ready"||(s.phase==="error"&&false)){b.textContent="连接";b.hidden=false}
+  if(s.phase==="ready"){b.textContent="连接";b.hidden=false}
   else if(s.phase==="on"){b.textContent="断开";b.className="alt";b.hidden=false}
   else if(s.phase==="removed"){b.textContent="重新登记";b.hidden=false}
   else b.hidden=true;

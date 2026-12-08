@@ -40,7 +40,9 @@ func machineID() (string, error) {
 			}
 		}
 	case "windows":
-		out, err := exec.Command("reg", "query", `HKLM\SOFTWARE\Microsoft\Cryptography`, "/v", "MachineGuid").Output()
+		cmd := exec.Command("reg", "query", `HKLM\SOFTWARE\Microsoft\Cryptography`, "/v", "MachineGuid")
+		hideWindow(cmd)
+		out, err := cmd.Output()
 		if err == nil {
 			if m := regexp.MustCompile(`MachineGuid\s+REG_SZ\s+(\S+)`).FindSubmatch(out); m != nil {
 				return string(m[1]), nil
