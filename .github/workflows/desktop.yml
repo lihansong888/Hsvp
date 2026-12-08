@@ -27,11 +27,27 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24'
+      - name: Fetch WireGuard libraries
+        run: |
+          if [ ! -f go.sum ]; then
+            go get golang.zx2c4.com/wireguard@latest
+            go mod tidy
+          fi
+          go mod download
+      - name: Fetch Windows network driver
+        run: |
+          curl -fsSL https://www.wintun.net/builds/wintun-0.14.1.zip -o /tmp/wintun.zip
+          sha256sum /tmp/wintun.zip
+          echo "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51  /tmp/wintun.zip" | sha256sum -c -
+          unzip -p /tmp/wintun.zip wintun/bin/amd64/wintun.dll > wintun.dll
+          test -s wintun.dll
       - name: Vet and test
         run: |
           test -z "$(gofmt -l .)"
           go vet ./...
           go test ./...
+      - name: Real adapter test (Linux, root)
+        run: sudo env "PATH=$PATH" HSVP_REAL_TUNNEL=1 go test -count=1 -run TestRealTunnel -v ./...
       - name: Check against the real backend
         run: |
           go build -o /tmp/hsvp .
@@ -45,6 +61,12 @@ jobs:
           build darwin amd64 HSVP-macOS-Intel
           build linux amd64 HSVP-Linux
           (cd dist && sha256sum * > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gomod
+          path: |
+            desktop/go.mod
+            desktop/go.sum
       - uses: actions/upload-artifact@v4
         with:
           name: HS飞速-电脑版

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 )
@@ -45,19 +46,43 @@ func sampleProv() provisioning {
 }
 
 func TestBuildConfig(t *testing.T) {
-	conf, err := buildConfig("PRIV", sampleProv())
-	if err != nil || !strings.Contains(conf, "PrivateKey = PRIV\n") || !strings.Contains(conf, "Endpoint = vpn.example.com:51820\n") {
-		t.Fatalf("conf=%q err=%v", conf, err)
+	_, priv, _ := newKeyPair()
+	c, err := buildConfig(priv, sampleProv())
+	if err != nil || c.Endpoint != "vpn.example.com:51820" || c.Address.String() != "10.8.0.2" || len(c.AllowedIPs) != 1 {
+		t.Fatalf("conf=%+v err=%v", c, err)
+	}
+	u, err := c.uapi(netip.MustParseAddrPort("203.0.113.5:51820"))
+	if err != nil || !strings.Contains(u, "endpoint=203.0.113.5:51820\n") || !strings.Contains(u, "allowed_ip=0.0.0.0/0\n") ||
+		strings.Contains(u, priv) {
+		t.Fatalf("uapi=%q err=%v", u, err)
 	}
 	bad := sampleProv()
 	bad.Interface.DNS = []string{"1.1.1.1\n[Peer]"}
-	if _, err := buildConfig("PRIV", bad); err == nil {
-		t.Fatal("injection accepted")
+	if _, err := buildConfig(priv, bad); err == nil {
+		t.Fatal("bad dns accepted")
 	}
 	bad = sampleProv()
 	bad.Peer.AllowedIPs = nil
-	if _, err := buildConfig("PRIV", bad); err == nil {
+	if _, err := buildConfig(priv, bad); err == nil {
 		t.Fatal("empty allowed ips accepted")
+	}
+	bad = sampleProv()
+	bad.Peer.Endpoint = "no-port"
+	if _, err := buildConfig(priv, bad); err == nil {
+		t.Fatal("endpoint without port accepted")
+	}
+}
+
+func TestRoutePrefixes(t *testing.T) {
+	got := routePrefixes([]netip.Prefix{netip.MustParsePrefix("0.0.0.0/0"), netip.MustParsePrefix("::/0"), netip.MustParsePrefix("10.8.0.0/24")})
+	want := []string{"0.0.0.0/1", "128.0.0.0/1", "::/1", "8000::/1", "10.8.0.0/24"}
+	if len(got) != len(want) {
+		t.Fatalf("got %v", got)
+	}
+	for i := range want {
+		if got[i].String() != want[i] {
+			t.Fatalf("got %v", got)
+		}
 	}
 }
 
