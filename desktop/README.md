@@ -4,11 +4,13 @@
 连接用系统自带的官方 WireGuard，本程序只负责登记、取配置、开关隧道。
 
 ## 使用前
-- Windows：先安装 WireGuard（wireguard.com），右键本程序“以管理员身份运行”。
-- macOS：`brew install wireguard-tools`，终端运行 `sudo ./HSVP-macOS-...`。
-  首次打开若被拦截：系统设置 → 隐私与安全性 → 仍要打开。
-- Linux：安装 wireguard-tools，`sudo ./HSVP-Linux`。
-- Windows 首次运行若出现 SmartScreen 提示：更多信息 → 仍要运行（程序暂未签名）。
+不需要安装 WireGuard，程序已内置。需要管理员权限：
+- Windows：右键 `HSVP-Windows.exe`，“以管理员身份运行”。首次出现 SmartScreen 提示：更多信息 → 仍要运行（暂未签名）。
+  程序会在自己所在文件夹释放一个 `wintun.dll`（虚拟网卡驱动），请放在可写的文件夹里。
+- macOS：终端 `sudo ./HSVP-macOS-...`。首次被拦截：系统设置 → 隐私与安全性 → 仍要打开。
+- Linux：`sudo ./HSVP-Linux`（需要 iproute2）。
+
+**程序必须保持运行，关闭程序即断开 VPN。**
 
 ## 工作方式
 - 设备私钥在本机生成，只上传公钥；保存在用户配置目录的 HSVP 文件夹（权限 0600）。
