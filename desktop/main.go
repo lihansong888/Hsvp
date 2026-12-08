@@ -74,17 +74,21 @@ func main() {
 	host := ln.Addr().String()
 	token := randomToken()
 	link := fmt.Sprintf("http://%s/?t=%s", host, token)
+	srv := &http.Server{Handler: newHandler(a, token, host)}
+	go func() { fmt.Fprintln(os.Stderr, srv.Serve(ln)) }()
+
+	// Closing the program (window or Ctrl-C) always takes the tunnel down.
+	if runWindow(link) {
+		close(stop)
+		a.shutdown()
+		return
+	}
 	fmt.Println("HS飞速 已启动，请在浏览器打开：")
 	fmt.Println(link)
 	openBrowser(link)
-
-	go func() {
-		c := make(chan os.Signal, 1)
-		signal.Notify(c, os.Interrupt)
-		<-c
-		close(stop)
-		os.Exit(0)
-	}()
-	srv := &http.Server{Handler: newHandler(a, token, host)}
-	fmt.Fprintln(os.Stderr, srv.Serve(ln))
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, os.Interrupt)
+	<-c
+	close(stop)
+	a.shutdown()
 }

@@ -189,6 +189,14 @@ func (a *app) reset() error {
 	return nil
 }
 
+// shutdown takes the tunnel down when the program ends.
+func (a *app) shutdown() {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.wantUp = false
+	_ = a.tun.Down()
+}
+
 func (a *app) loop(stop <-chan struct{}) {
 	a.sync()
 	t := time.NewTicker(15 * time.Second)

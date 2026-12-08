@@ -29,11 +29,13 @@ jobs:
           go-version: '1.24'
       - name: Fetch WireGuard libraries
         run: |
-          if [ ! -f go.sum ]; then
-            go get golang.zx2c4.com/wireguard@latest
+          if ! grep -q go-webview2 go.mod; then
+            go get github.com/jchv/go-webview2@latest
             go mod tidy
+            echo ===GOMOD===; cat go.mod; echo ===GOSUM===; cat go.sum; echo ===END===
           fi
           go mod download
+          go install github.com/akavel/rsrc@v0.10.2
       - name: Fetch Windows network driver
         run: |
           curl -fsSL https://www.wintun.net/builds/wintun-0.14.1.zip -o /tmp/wintun.zip
@@ -56,7 +58,10 @@ jobs:
         run: |
           mkdir -p dist
           build() { GOOS=$1 GOARCH=$2 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o "dist/$3" .; }
-          build windows amd64 HSVP-Windows.exe
+          # Windows: ask for administrator rights on start, no console window.
+          "$(go env GOPATH)/bin/rsrc" -manifest hsvp.manifest -arch amd64 -o rsrc_windows_amd64.syso
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -H=windowsgui" -o dist/HSVP-Windows.exe .
+          rm rsrc_windows_amd64.syso
           build darwin arm64 HSVP-macOS-AppleSilicon
           build darwin amd64 HSVP-macOS-Intel
           build linux amd64 HSVP-Linux
