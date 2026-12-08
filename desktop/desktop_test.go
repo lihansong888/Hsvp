@@ -23,7 +23,7 @@ func TestKeyPair(t *testing.T) {
 	}
 	for _, k := range []string{priv, pub} {
 		raw, err := base64.StdEncoding.DecodeString(k)
-		if err != nil || len(raw) != 32 || !pskPattern.MatchString(k) {
+		if err != nil || len(raw) != 32 || !keyPattern.MatchString(k) {
 			t.Fatalf("bad key %q", k)
 		}
 	}
