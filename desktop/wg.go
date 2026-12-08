@@ -128,7 +128,9 @@ func (e *embedded) downLocked() {
 
 // run executes a system command and returns its combined output.
 func run(name string, args ...string) (string, error) {
-	out, err := exec.Command(name, args...).CombinedOutput()
+	cmd := exec.Command(name, args...)
+	hideWindow(cmd)
+	out, err := cmd.CombinedOutput()
 	s := strings.TrimSpace(string(out))
 	if err != nil {
 		return s, fmt.Errorf("%s %s：%v %s", name, strings.Join(args, " "), err, s)

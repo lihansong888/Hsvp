@@ -21,7 +21,9 @@ import (
 var wintunDLL []byte
 
 func platformReady() error {
-	if exec.Command("net", "session").Run() != nil {
+	check := exec.Command("net", "session")
+	hideWindow(check)
+	if check.Run() != nil {
 		return errors.New("需要管理员权限：请右键本程序，选择“以管理员身份运行”")
 	}
 	exe, err := os.Executable()
