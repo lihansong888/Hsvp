@@ -113,7 +113,7 @@ if ($method === 'POST' && $route === '/device-enrollments') {
     // Hash of a per-phone identifier that survives reinstalling the app.
     $hint = strtolower(trim((string)($in['device_hint'] ?? '')));
     if (!wireguard_key($publicKey)
-        || !one_line($name, 80) || !in_array($platform, ['android', 'windows'], true)
+        || !one_line($name, 80) || !in_array($platform, ['android', 'windows', 'macos', 'linux'], true)
         || !preg_match('/^[^\\p{C}]{0,20}$/u', $owner)
         || !preg_match('/^([0-9a-f]{64})?$/', $hint)) {
         reply(422, ['error'=>'invalid_enrollment_data']);

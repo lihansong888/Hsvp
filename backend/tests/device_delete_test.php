@@ -92,6 +92,8 @@ try {
     $named = fn(string $owner, string $platform = 'android'): array => api_request($base, 'POST', '/device-enrollments',
         ['public_key' => base64_encode(random_bytes(32)), 'owner_name' => $owner, 'platform' => $platform]);
     expect($named('张三的手机')[0] === 201 && $named('办公室电脑', 'windows')[0] === 201, 'named enrollment');
+    expect($named('x', 'macos')[0] === 201 && $named('x', 'linux')[0] === 201, 'desktop platforms are accepted');
+    expect($named('x', 'ios')[0] === 422, 'unsupported platforms are rejected');
     expect($named(str_repeat('长', 21))[0] === 422 && $named("a\nb")[0] === 422, 'invalid owner names are rejected');
     [, $list] = api_request($base, 'GET', '/admin/devices?status=all', null, $admin);
     expect(in_array('张三的手机', array_column($list['devices'], 'owner_name'), true), 'owner name is listed');
