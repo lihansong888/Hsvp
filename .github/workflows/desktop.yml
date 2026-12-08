@@ -34,7 +34,6 @@ jobs:
             go mod tidy
           fi
           go mod download
-          echo ===GOMOD===; cat go.mod; echo ===GOSUM===; cat go.sum; echo ===END===
       - name: Fetch Windows network driver
         run: |
           curl -fsSL https://www.wintun.net/builds/wintun-0.14.1.zip -o /tmp/wintun.zip
