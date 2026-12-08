@@ -101,10 +101,10 @@ type fakeTunnel struct {
 	readyErr error
 }
 
-func (f *fakeTunnel) Ready() error    { return f.readyErr }
-func (f *fakeTunnel) Up(string) error { f.up = true; f.ups++; return nil }
-func (f *fakeTunnel) Down() error     { f.up = false; return nil }
-func (f *fakeTunnel) Running() bool   { return f.up }
+func (f *fakeTunnel) Ready() error       { return f.readyErr }
+func (f *fakeTunnel) Up(tunConfig) error { f.up = true; f.ups++; return nil }
+func (f *fakeTunnel) Down() error        { f.up = false; return nil }
+func (f *fakeTunnel) Running() bool      { return f.up }
 
 func TestLifecycle(t *testing.T) {
 	status := "pending"
