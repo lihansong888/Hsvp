@@ -149,7 +149,17 @@ $statusFilter = (string)($_GET['status'] ?? 'pending');
 if (!in_array($statusFilter,['pending','approved','suspended','all'],true)) $statusFilter='pending';
 $sql='SELECT id,public_key,fingerprint,display_name,owner_name,note,platform,status,created_at FROM devices';
 $args=[];
-if($statusFilter!=='all'){ $sql.=' WHERE status=?'; $args[]=$statusFilter; }
+$where=[];
+if($statusFilter!=='all'){ $where[]='status=?'; $args[]=$statusFilter; }
+$search=trim((string)($_GET['q'] ?? ''));
+if(mb_strlen($search)>60) $search=mb_substr($search,0,60);
+if($search!==''){
+    $like='%'.str_replace(['\\','%','_'],['\\\\','\\%','\\_'],$search).'%';
+    $cols=['note','owner_name','display_name','fingerprint','public_key','platform'];
+    $where[]='('.implode(' OR ',array_map(fn($c)=>"$c LIKE ? ESCAPE '\\'",$cols)).')';
+    foreach($cols as $_) $args[]=$like;
+}
+if($where) $sql.=' WHERE '.implode(' AND ',$where);
 $sql.=' ORDER BY created_at DESC LIMIT 500';
 $q=$pdo->prepare($sql); $q->execute($args); $devices=$q->fetchAll(PDO::FETCH_ASSOC);
 ?><!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -168,8 +178,9 @@ label{display:block;font-weight:600;margin-top:8px}.actions{display:flex;gap:8px
 <?php foreach(['pending'=>'待审批','approved'=>'已授权','suspended'=>'已停用','all'=>'全部设备'] as $key=>$label): ?>
 <a href="?status=<?=h($key)?>"><?=h($label)?></a><?php endforeach; ?>
 </nav>
+<form method="get" class="actions" style="margin-bottom:8px"><input type="hidden" name="status" value="<?=h($statusFilter)?>"><input name="q" value="<?=h($search)?>" placeholder="搜索备注、名称、指纹、公钥、平台" maxlength="60"><button style="width:auto">搜索</button><?php if($search!==''): ?><a href="?status=<?=h($statusFilter)?>" style="align-self:center;white-space:nowrap">清除</a><?php endif; ?></form>
 <?php if($error!==''): ?><p style="color:#b42318"><?=h($error)?></p><?php endif; ?>
-<?php if(!$devices): ?><div class="card">当前没有设备记录。</div><?php endif; ?>
+<?php if(!$devices): ?><div class="card"><?=$search!==''?'没有找到匹配的设备。':'当前没有设备记录。'?></div><?php endif; ?>
 <?php foreach($devices as $d): ?><section class="card">
 <div class="grid"><div><?php $platformName = ['android'=>'Android','windows'=>'Windows','macos'=>'macOS','linux'=>'Linux'][$d['platform']] ?? $d['platform']; ?><strong><?=h($d['note'] !== '' ? $d['note'] : ($d['owner_name'] !== '' ? $d['owner_name'] : $d['display_name']))?></strong><p class="muted"><?=h(implode(' · ', array_filter([$d['note'] !== '' ? $d['owner_name'] : '', $platformName, $d['display_name']], 'strlen')))?></p><p class="muted"><?=h(['pending'=>'待审批','provisioning'=>'处理中','approved'=>'已授权','suspended'=>'已停用','revoked'=>'已撤销'][$d['status']] ?? $d['status'])?> · <?=h($d['created_at'])?></p><p>密钥指纹：<b><?=h($d['fingerprint'])?></b></p><p class="key">设备公钥：<?=h($d['public_key'])?></p></div>
 <div><p>设备 ID</p><p class="key"><?=h($d['id'])?></p></div></div>
