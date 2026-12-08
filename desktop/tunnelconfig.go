@@ -34,11 +34,11 @@ func buildConfig(privateKey string, p provisioning) (tunConfig, error) {
 	}
 	c.PrivateKey = privateKey
 
-	pre, err := netip.ParsePrefix(strings.TrimSpace(p.Interface.Address))
+	addr, err := parseAddress(p.Interface.Address)
 	if err != nil {
-		return c, errors.New("无效的设备隧道地址")
+		return c, errors.New("无效的设备隧道地址：" + p.Interface.Address)
 	}
-	c.Address = pre.Addr()
+	c.Address = addr
 
 	for _, d := range p.Interface.DNS {
 		a, err := netip.ParseAddr(strings.TrimSpace(d))
@@ -142,4 +142,32 @@ func fullTunnel(allowed []netip.Prefix) bool {
 		}
 	}
 	return false
+}
+
+// parseAddress accepts "10.8.0.2", "10.8.0.2/24" or a comma separated list of
+// them, and returns the first IPv4 address (or else the first address).
+func parseAddress(raw string) (netip.Addr, error) {
+	var first netip.Addr
+	for _, part := range strings.Split(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		var a netip.Addr
+		if pre, err := netip.ParsePrefix(part); err == nil {
+			a = pre.Addr()
+		} else if a, err = netip.ParseAddr(part); err != nil {
+			return netip.Addr{}, err
+		}
+		if a.Is4() {
+			return a, nil
+		}
+		if !first.IsValid() {
+			first = a
+		}
+	}
+	if !first.IsValid() {
+		return netip.Addr{}, errors.New("empty")
+	}
+	return first, nil
 }

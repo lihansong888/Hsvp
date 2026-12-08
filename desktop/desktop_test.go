@@ -73,6 +73,21 @@ func TestBuildConfig(t *testing.T) {
 	}
 }
 
+func TestAddressForms(t *testing.T) {
+	for in, want := range map[string]string{"10.8.0.2": "10.8.0.2", "10.8.0.2/24": "10.8.0.2",
+		"fd00::2/64, 10.8.0.2/24": "10.8.0.2", "fd00::2": "fd00::2"} {
+		a, err := parseAddress(in)
+		if err != nil || a.String() != want {
+			t.Fatalf("%q -> %v %v", in, a, err)
+		}
+	}
+	for _, in := range []string{"", "abc", "10.8.0.2\n/32"} {
+		if _, err := parseAddress(in); err == nil {
+			t.Fatalf("%q accepted", in)
+		}
+	}
+}
+
 func TestRoutePrefixes(t *testing.T) {
 	got := routePrefixes([]netip.Prefix{netip.MustParsePrefix("0.0.0.0/0"), netip.MustParsePrefix("::/0"), netip.MustParsePrefix("10.8.0.0/24")})
 	want := []string{"0.0.0.0/1", "128.0.0.0/1", "::/1", "8000::/1", "10.8.0.0/24"}
