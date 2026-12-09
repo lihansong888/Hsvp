@@ -10,16 +10,16 @@
 *{box-sizing:border-box}
 html,body{margin:0;height:100%}
 body{background:var(--bg);color:var(--fg);font:14px/1.5 "Segoe UI",system-ui,"PingFang SC","Microsoft YaHei",sans-serif;overflow-y:auto}
-header{background:var(--accent);color:#fff;padding:14px 20px;font-size:16px;font-weight:600}
-main{padding:16px 20px 24px;max-width:640px;margin:0 auto}
+header{background:var(--accent);color:#fff;padding:12px 20px;font-size:16px;font-weight:600}
+main{padding:14px 20px 16px;max-width:640px;margin:0 auto}
 .card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:6px 16px}
-.row{display:flex;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.row{display:flex;gap:12px;padding:9px 0;border-bottom:1px solid var(--line)}
 .row:last-child{border-bottom:0}
-.row .k{flex:0 0 84px;color:var(--muted)}
+.row .k{flex:0 0 72px;white-space:nowrap;color:var(--muted)}
 .row .v{flex:1;word-break:break-all}
 .dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px;background:var(--amber);vertical-align:middle}
 .dot.on{background:var(--green)}.dot.bad{background:var(--red)}
-button{margin-top:16px;font:inherit;font-weight:600;border:0;border-radius:6px;padding:10px 28px;background:var(--accent);color:#fff;cursor:pointer}
+button{margin-top:14px;font:inherit;font-weight:600;border:0;border-radius:6px;padding:10px 28px;background:var(--accent);color:#fff;cursor:pointer}
 button.alt{background:#b42318}
 button:disabled{opacity:.6}
 button[hidden]{display:none}
