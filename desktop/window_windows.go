@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+	"unsafe"
 
 	webview2 "github.com/jchv/go-webview2"
 )
@@ -21,6 +22,26 @@ func dpiScale() int {
 		return 100
 	}
 	return int(dpi) * 100 / 96
+}
+
+// setWindowIcon gives the window the icon embedded in the program file.
+func setWindowIcon(hwnd unsafe.Pointer) {
+	if hwnd == nil {
+		return
+	}
+	user := syscall.NewLazyDLL("user32.dll")
+	kernel := syscall.NewLazyDLL("kernel32.dll")
+	inst, _, _ := kernel.NewProc("GetModuleHandleW").Call(0)
+	loadIcon, sendMessage := user.NewProc("LoadIconW"), user.NewProc("SendMessageW")
+	// The icon group's resource number depends on how the file was built; take the first that exists.
+	for id := uintptr(1); id <= 32; id++ {
+		icon, _, _ := loadIcon.Call(inst, id)
+		if icon != 0 {
+			sendMessage.Call(uintptr(hwnd), 0x0080, 0, icon) // WM_SETICON, small
+			sendMessage.Call(uintptr(hwnd), 0x0080, 1, icon) // WM_SETICON, big
+			return
+		}
+	}
 }
 
 // runWindow opens the page in a native window (Microsoft Edge WebView2, which
@@ -42,6 +63,7 @@ func runWindow(link string) bool {
 		return false // WebView2 missing: fall back to the browser
 	}
 	defer w.Destroy()
+	setWindowIcon(w.Window())
 	w.Navigate(link)
 	w.Run()
 	return true
